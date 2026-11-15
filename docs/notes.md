@@ -459,6 +459,28 @@ Zenn の記事(#1 を題材にしたもの)の推敲で、事実の照合を頼�
 - 2026-10-28、エージェントのホスト(QEMU/KVM。CPU 2、メモリ 4GB、利用者 2 人の env)で `just vm-test`(道具 ae54f66)が 9 項目すべて通った。ISO から起動して利用者 2 人の RDP が待ち受け、`just verify` が終わるまで約 26 分(VirtualBox の CPU 1 では 47〜67 分)。`just verify` は入れた直後・電源を切ったあとともに 210 項目、verify-rdp は 2 人とも 3 回、alice の gnome-shell を落とすと alice だけ新しいセッション(4 → 17)になり bob の gnome-shell は続いた。UEFI は空の virtio のディスクを飛ばして DVD から起動し、インストーラーの再起動のあとはディスクから起動した。動いている利用者のセッションでは `sg kvm` で実行しなおして動いた(環境変数も引き継いだ)
 - 未確認: 関数に寄せた VirtualBox の版(Windows で回しなおすまで)
 
+### エージェントのホストで Windows の VM を回す(2026-11-14、just win-vm)
+
+- 発端: 手元の PC が Windows のときに当たること(リモート デスクトップ接続の画面と、ホストに届くキー、Git Bash の just)は、利用者の Windows でしか確かめられなかった。エージェントのホストの QEMU/KVM(env.yaml の `vm`)で、Windows 11 の VM を立てて確かめられるようにする
+- 決めたこと: Windows 11 の要件(TPM 2.0・Secure Boot)は外さない。Secure Boot は OVMF の `OVMF_CODE_4M.secboot.fd` と Microsoft の鍵入りの `OVMF_VARS_4M.ms.fd`(どちらも ovmf-generic。q35 の `smm=on` と pflash の `secure=on` が要る)、TPM は swtpm(66-vm.sh で入れる)。virtio のドライバー(版を固定して取る手間)を避け、ディスクは q35 の SATA、NIC は e1000e にした。応答ファイルは QEMU の vvfat(ディレクトリを FAT のディスクに見せる)を USB で渡す。操作は OpenSSH サーバー(PowerShell)、画面は QMP の `screendump`、キーとクリックは QMP の `send-key`・`input-send-event`
+- ISO: Microsoft Evaluation Center の Windows 11 Enterprise 評価版(90 日、日本語)。申し込みのフォームはなく、`go.microsoft.com/fwlink/?linkid=2382604` が ISO に直接転送する(2026-11-14 の転送先は `26300.9457.260913-1737.26h2_ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_ja-jp.iso`、8434176000 バイト)。新しい版が出ると転送先が変わるので、win-vm.sh は転送先のファイルの名前で置き、`iso-name` に記録する
+- swtpm(Ubuntu 26.04 の `swtpm` 0.10.1+ds-1ubuntu3。依存は swtpm-libs・libtpms0 など): sudo なしで `apt-get download` した .deb を展開して確かめた。`swtpm socket --tpm2 --tpmstate dir=...` は空のディレクトリから始まり、`swtpm_setup`(swtpm-tools)なしで Windows 11 が TPM 2.0 として使えた(`Get-Tpm` の TpmPresent・TpmReady が True)。UNIX のソケットのパスは 108 字までで、深いディレクトリに置くと `Path for UnioIO socket is too long` で起動しないので、`$XDG_RUNTIME_DIR` に置く
+- 確かめたこと(エージェントのホスト。i7-4770K、HDD、QEMU 10.2.1、VM は CPU 4・メモリ 6GB): 無人で入り、Windows 11 Enterprise Evaluation 10.0.26300 で `Confirm-SecureBootUEFI` が True。CPU(Haswell)は Windows 11 の対応の一覧にないが、ISO からの新しいインストールでは止まらなかった。キーボードは何も指定しなくても 106(`kbd106.dll`、`PCAT_106KEY`)。ISO の起動から自動ログインまで約 45 分(cache=unsafe)。ホストが重いとき(別の VM が CPU を 200% 使い、load average 10〜14)は、setup.done まで 1 時間 50 分かかった
+- 入れるときに詰まったこと:
+  - vvfat の USB を `removable=on` にしないと、Setup が応答ファイルを読まず、言語の画面で止まった。WinPE からは C: に見え、ファイルも読めたが、Setup が自動で探すのは取り外しのできるメディアの直下だけ
+  - oobeSystem の Microsoft-Windows-International-Core に `LayeredDriver` を書くと、「インストールを完了できませんでした」で止まった(`C:\Windows\Panther\UnattendGC\setupact.log` に 0x80220001、`/settings/LayeredDriver`)。WinPE の International-Core-WinPE の `LayeredDriver` は通る
+  - OpenSSH サーバーを機能の追加(`Add-WindowsCapability`。Windows Update から取る)で入れると、最初のログインから 100 分かかった。Win32-OpenSSH の MSI(版を固定し、sha256 を確かめる)を手元で取って USB で渡すようにした。MSI では setup.ps1 が 1 分半で終わった
+  - 2 回目に入れたとき、OOBE が「問題が発生しました」(OOBEZDP。OOBE の途中で更新を取りに行く段階)で止まった。1 回目は通ったので、ネットワークや Microsoft の側の具合で出たり出なかったりする見込み。「スキップ」を押すと先へ進み、自動ログインして setup.ps1 も通った。ISO から入れる間は VM から外へ出さない(QEMU の `-netdev user` の `restrict=on`。手元からの ssh の転送は効く)ようにし、setup.done が置かれたら止めて、ISO と応答ファイルを外し、外へ出られるようにして立てなおす。そうしてから入れなおした 1 回は OOBEZDP で止まらずに通り、入れる間は VM から外(1.1.1.1:443)へつながらず、立てなおしたあとはつながった(1 回だけなので、ZDP がこれで必ず避けられるかは未確認)
+  - ACPI の電源ボタン(QMP の `system_powerdown`)だけでは、自動ログインしている Windows が 2 分たっても止まらなかった。ssh で `Stop-Computer -Force` を送ると 75 秒で止まった
+  - ssh の出力は既定でシステムのコードページ(CP932)なので、win-vm.sh がコマンドの前に `[Console]::OutputEncoding` を UTF-8 にする。setup.ps1 は Windows PowerShell 5.1 が BOM のない .ps1 を CP932 で読むので、BOM を付けて渡す
+  - WinPE の配列も 106 なので、`type` は 106 の配列で qcode を選ぶ(`:` は apostrophe、`\` は ro)
+- 画面のアプリは、ssh から動かすと画面のないセッションで動いて見えない。タスク スケジューラ(Interactive の Principal)で動かす。タスクを消すと動いているアプリも終わる。連続して起動すると、あとのダイアログが前面を取れず、クリックもキーも届かないように見えた(1 つだけにすると届いた)
+- 確かめたこと(Windows → 試験用の VM の RDP。VM から手元は 10.0.2.2 で、vm-test の VM の転送 13390 に届く):
+  - mstsc で `docs/agent-host.rdp.example` の設定(つなぐ先と利用者名だけを変えた)のファイルを開くと、「リモート デスクトップ接続を開いています」(「このデバイスで自分のアカウントで RDP ファイルを開くことを理解し、許可します」にチェックを入れないと OK が押せない)、署名のない接続の「セキュリティ警告」(クリップボードなどのリソースのチェックは既定で外れている。ファイルの `redirectclipboard:i:1` があってもチェックしないと渡らない見込み。未確認)、「資格情報を入力してください」(ローカルのアカウントでは、ファイルの利用者名が入ったパスワードの欄が出る)、自己署名の証明書の確認(`authentication level:i:2` のとおり)の順に出た。最初のダイアログは、一度許可したあとは出なかった
+  - 1 回目は、つないで 10 秒後に gnome-remote-desktop が `[RDP.RDPGFX] Client did not respond to protocol initiation. Terminating session`(ERRINFO_BAD_CAPABILITIES)で切り、mstsc は黒い画面のまま約 1 分後に切れた(理由 2)。入れた直後の Windows が裏の作業(Defender・TiWorker・索引)で重く、ホストも load average 8(8 スレッド)だったときで、Windows の負荷が下がってからつなぎなおすとデスクトップが開いた。gnome-remote-desktop がグラフィックスの通り道の始まりを 10 秒で打ち切るため、と見ている(待ち時間の値はソースで確かめていない)
+  - 半角/全角(QEMU の qcode は grave_accent)を 1 回押すと、つなぐ先の端末に「`」が約 70 個入り、次のキーを押すまで続いた。実機の「離す → 押す」の順で届いてリピートが続く現象(下の「半角/全角の押しっぱなしで gnome-shell が漏れて固まる」)と同じ症状が、Windows の VM の mstsc から再現した。つなぐ先は英字配列の env(`keyboard_layout: us`)だったので、キーは Zenkaku_Hankaku でなく「`」で届き、IME の切り替えと gnome-shell の漏れ(#36)の経路は通っていない。日本語配列の env での確認は未確認
+- 未確認: Git Bash で just を動かすこと(Git for Windows を入れる手順は win-vm.sh に入れていない)。評価版の 90 日を過ぎたあと(入れなおせばよい)。VM の中の Windows Update が試験の途中で再起動しないか(`NoAutoRebootWithLoggedOnUsers` を入れた)
+
 ### 構成リポジトリの鍵をなくしたときの回復(2026-10-28、Windows の構成リポジトリで確認、#34)
 
 - 構成リポジトリで、`.sops.yaml` の受け手の age の鍵が 1 つだけで、その秘密鍵がどこにもなく、誰も復号できなくなった。sysadmin の SSH の鍵も 1 つだけで、その秘密鍵が手元になく、`just update` が `Permission denied (publickey)` で止まった。どちらも 1 本だけにしていたことが原因なので、docs/fleet.md の 3 で回復用の鍵を足すことにし、戻し方を 10 に書いた

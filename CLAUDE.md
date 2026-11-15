@@ -25,7 +25,7 @@ build/                      # 手元の作業の出力(ISO、一時ファイル 
 scripts/
   build-usb.sh              # env.yaml を埋め込んだ autoinstall.yaml とスクリプトを入れた ISO を作る
   stage.sh                  # env.yaml から設定を作り /opt/agent-host に置くものをそろえる(build-usb.sh と just update が使う)
-  local/                    # just から呼ぶ手元用のスクリプト(in-ubuntu.sh: Linux の道具を Docker で、iso.sh: env.yaml の検査と ISO、host.sh: ホストの操作、envs.sh: 実行ごとの build/.run.XXXXXX に env.yaml を写す・BUILD-INFO、build-guide.sh: 手順書の PDF、guide-check.sh・guide-check.py: 手順書の PDF のはみ出しの検査、gen-cover.py: 表紙の絵を Gemini で作る、rdp-auth.sh: RDP の認証の確認、vm-test.sh: VM(VirtualBox か QEMU/KVM)での通しの試験)
+  local/                    # just から呼ぶ手元用のスクリプト(in-ubuntu.sh: Linux の道具を Docker で、iso.sh: env.yaml の検査と ISO、host.sh: ホストの操作、envs.sh: 実行ごとの build/.run.XXXXXX に env.yaml を写す・BUILD-INFO、build-guide.sh: 手順書の PDF、guide-check.sh・guide-check.py: 手順書の PDF のはみ出しの検査、gen-cover.py: 表紙の絵を Gemini で作る、rdp-auth.sh: RDP の認証の確認、vm-test.sh: VM(VirtualBox か QEMU/KVM)での通しの試験、win-vm.sh・win-vm/・qmp.py: Windows 11 の VM(QEMU/KVM)を立てて操作する)
   render-autoinstall.py     # stage.sh から呼ぶ。env.yaml を重ねて検査し(知らないキーはエラー)、autoinstall.yaml と env.sh を生成
   setup-provision.sh        # late-commands から呼ぶ。初回起動時の構成サービスを有効にするだけ
   provision.sh              # 構成サービスから呼ぶ。post-install/ を番号順に実行(手で再実行してよい)
@@ -46,7 +46,7 @@ scripts/
     62-agents.sh            # env.yaml の agents で選んだ追加のエージェント
     63-clouds.sh            # env.yaml の clouds で選んだクラウドの CLI(AWS・Google Cloud・Azure)
     65-docker.sh            # Docker(固定・hold)と利用者ごとの rootless Docker
-    66-vm.sh                # env.yaml の vm を選んだら QEMU/KVM と UEFI のファームウェアを入れ、利用者を kvm に入れる(vm-test のため)
+    66-vm.sh                # env.yaml の vm を選んだら QEMU/KVM と UEFI のファームウェア、swtpm を入れ、利用者を kvm に入れる(vm-test と win-vm のため)
     70-orca.sh
     72-editors.sh           # env.yaml の editors で選んだエディター
     75-chrome.sh            # Google Chrome を入れ、利用者の既定のブラウザにする

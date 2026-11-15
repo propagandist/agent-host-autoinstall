@@ -13,6 +13,8 @@ SPEC.md §7 の手順。まず仮想マシン(KVM/QEMU、Windows では VirtualB
 | `just verify-rdp <ホスト> [--ask <利用者>] [env.yaml...]` | 利用者ごとに、その人の port で RDP の認証(NLA)が通ること。仮のパスワード(`rdp.initial_password`)で通らなければ「未検証」(本人が変えていれば正常)、`--ask` でその人の今のパスワードを聞いて確かめる。つながらない・TLS のエラーは失敗。画面は開かない(FreeRDP の `+auth-only`)。ポートに足す数は環境変数 `AGENT_HOST_RDP_PORT_OFFSET` | 手元の Docker か `xfreerdp3` |
 | `just vm-test [env.yaml...]` | VM(VirtualBox か QEMU/KVM)に今のスクリプトで作った ISO を入れなおし、下の 1・3・4(認証まで)・8 を人手なしで行い、その都度 `verify` と `verify-rdp` を通す。8 は 1 人目の gnome-shell を落とし、その人だけが戻り、2 人目の gnome-shell が続いていることを見る | VirtualBox か QEMU/KVM(エージェントのホストでは env.yaml の `vm`)、試験用の env.yaml(docs/release.md。users は 2 人以上、port は 3389〜3392)。1〜2 時間。VM の中身は消える |
 
+手元の PC が Windows のときに当たること(リモート デスクトップ接続の画面、半角/全角などのキーの届き方)は、`just win-vm` で Windows 11 の VM(QEMU/KVM。エージェントのホストでは env.yaml の `vm`)を立て、その中の mstsc から `just vm-test` の VM(VM からは 10.0.2.2:13389〜)につないで確かめられる(docs/notes.md「エージェントのホストで Windows の VM を回す」)。
+
 `just vm-test` が通っても、人が確かめるものが残る: 2(各ログインと RDP のパスワードの変更)、4 のうち画面と日本語入力と記号、2 人で同時につなぐこと、5、6、7(LAN の外から)、9。
 
 下の表の「結果」は、このリポジトリでの検証結果(参考)。自分のホストの結果は、構成リポジトリの `docs/hosts/<ホスト>.md`(docs/fleet.md)などに書く。

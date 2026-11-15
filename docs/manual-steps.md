@@ -26,7 +26,7 @@ export AGENT_HOST_SSH_OPTS="-p 2222 -i build/test/id_ed25519"
    - `proxy` と `ca_certs` は、HTTP プロキシや独自の CA 証明書がある環境だけ書く
    - `editors` は入れたいエディター(vscode / neovim / zed)。VS Code は拡張機能も入り(足すなら `vscode_extensions`)、表示が日本語になる。Zed の拡張機能(足すなら `zed_extensions`)は Zed を初めて起動したときに入る
    - `agents` は追加のエージェント(opencode / copilot / antigravity)、`clouds` はクラウドの CLI(aws / gcp / azure。合わせて約 1.8GB)
-   - `vm` は、エージェントがそのホストで `just vm-test` を回すときだけ `true`(QEMU/KVM を入れ、利用者を kvm に入れる。VM 1 台でメモリ 4GB ほど)
+   - `vm` は、エージェントがそのホストで `just vm-test` や `just win-vm`(Windows 11 の VM)を回すときだけ `true`(QEMU/KVM と swtpm を入れ、利用者を kvm に入れる。VM 1 台でメモリ 4GB ほど。Windows は 6GB)
    - `gitea_url` はGitea の URL(任意)、`notify` は通知の送り先(Slack の Webhook と IP Messenger)、`desktop_color` は壁紙の色(台ごとに変えると見分けやすい)
    - `users` は利用者(1 人以上)。1 人ごとに Linux のユーザー、ヘッドレスの GNOME のセッション、RDP のポートを持つ。`port` は人に固定し(例 3389、3390)、`rdp.initial_password` は初回だけの仮のパスワード(本人が最初の RDP で変える。下の 4)。`ssh_authorized_keys` は SFTP でその人のホームに入る公開鍵
    - `dev_ports` は手元の PC から開発サーバーを見るときのポート(利用者全員で共有する。`users` の `port` と重ねない)

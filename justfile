@@ -88,6 +88,10 @@ verify-rdp host +args=env:
 vm-test +envs="build/test/env.yaml":
     scripts/local/vm-test.sh {{envs}}
 
+# Windows 11 の VM(QEMU/KVM)を立てて操作する(エージェントが Windows の側を確かめるため)。just win-vm で使い方
+win-vm *args:
+    scripts/local/win-vm.sh {{args}}
+
 # 負荷の履歴と速さの測定をまとめて見る(読むだけ。sudo は要らない)。日数(1〜35。既定 7)と --json を渡せる
 perf host *args:
     scripts/local/host.sh perf {{host}} {{args}}
