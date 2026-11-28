@@ -564,7 +564,7 @@ just check-env common.yaml hosts/agent-host-01.yaml
 \code{llm.url}・\code{llm.api_key} & remote のときのサーバーの URL(\code{/v1} は付けない)と、要るなら API キー(秘密情報) \\
 \code{llm.models} & local は構成のときに取得するモデル(まだないものだけ。その後は更新しない)、remote はサーバーにあるモデル。既定のモデルは \code{llm.default_model}(空なら先頭) \\
 \code{llm.context_length} & local の文脈の長さ(既定 65536。エージェントには 64k 以上が要り、長いほどメモリを使う) \\
-\code{vm} & \code{true} にすると QEMU/KVM と UEFI のファームウェアを入れ、利用者を kvm のグループに入れる。エージェントがこのホストで \code{just vm-test} を回すときだけ(VM 1 台でメモリ 4GB ほど)。既定は \code{false} \\
+\code{vm} & \code{true} にすると QEMU/KVM と UEFI のファームウェア、swtpm を入れ、利用者を kvm のグループに入れる。エージェントがこのホストで \code{just vm-test} や \code{just win-vm}(Windows 11 の VM)を回すときだけ(VM 1 台でメモリ 4GB ほど。Windows は 6GB)。既定は \code{false} \\
 \code{notify.slack_webhook_url} & Slack の Incoming Webhook の URL(秘密情報)。空なら送らない \\
 \code{notify.ipmsg_to} & IP Messenger で知らせる相手。ユーザー名・PC 名・ニックネームか IP。名前は送るたびに LAN へブロードキャストして探す(DHCP で IP が変わっても届く) \\
 \code{notify.ipmsg_broadcast} & 探すときのブロードキャストの宛先。空なら 255.255.255.255(同じサブネットだけ)。別のサブネットも探すときに足す \\
@@ -769,12 +769,13 @@ VirtualBox(CPU 1、メモリ 4GB)ではインストールに約 50 分かかっ�
 \code{63-clouds.sh} & 選んだクラウドの CLI(利用状況の送信を止め、AWS の出力をページャーに渡さない) \\
 \code{64-llm.sh} & env.yaml の \code{llm}。local は Ollama を動かしてモデルを取得し、local・remote とも \code{claude-local} と Codex・OpenCode の設定を置く。none は Ollama を止め、設定から外す \\
 \code{65-docker.sh} & Docker と、利用者ごとの rootless Docker \\
-\code{66-vm.sh} & env.yaml の \code{vm} を選んだら QEMU/KVM と UEFI のファームウェア(ovmf-generic)、\code{sg}(util-linux-extra)を入れ、利用者を kvm に入れる。選ばなくなったら kvm から外す(道具は消さない) \\
+\code{66-vm.sh} & env.yaml の \code{vm} を選んだら QEMU/KVM と UEFI のファームウェア(ovmf-generic)、\code{sg}(util-linux-extra)、TPM のエミュレーター(swtpm)を入れ、利用者を kvm に入れる。選ばなくなったら kvm から外す(道具は消さない) \\
 \code{70-orca.sh} & Orca と、利用者ごとの自動起動 \\
 \code{72-editors.sh} & 選んだエディター。VS Code は拡張機能も版を固定して入れ、表示を日本語にし(argv.json の locale)、本体と拡張機能の自動更新を止める。Zed は拡張機能を起動時に入れる設定にし、本体と拡張機能の更新を止める \\
 \code{75-chrome.sh} & Google Chrome と、利用者の既定のブラウザ \\
 \code{76-desktop.sh} & 日本語入力(fcitx5 と Mozc。IBus は止める)と言語パック、端末(Xfce Terminal)、PDF ビューアー(Atril)、クリップボードの履歴(Clipboard Indicator)、Chrome のポリシー、壁紙の色と Dock(セッションが立つたびに入れる自動起動。セッションが動いていればその場で)、ブックマーク \\
 \code{80-agent-session.sh} & 利用者ごとに、空パスワードのキーリング、英語のフォルダー名、git、更新の通知の停止、CA の登録、mise、エージェント向けの説明 \\
+\code{83-perf.sh} & 性能の記録(sysstat、負荷の値のタイマー、週 1 回の速さの測定) \\
 \code{84-notify.sh} & 通知(Claude Code の hooks、Codex の notify)と、ディスクの残りの監視 \\
 \code{85-ups.sh} & env.yaml の \code{ups} で選んだ UPS を NUT で見る。バッテリーが少ないと終了し、USB でつないだときは UPS の出力を止めて、電源が戻ったら起動させる。停電と復電を通知する \\
 \code{86-migrate.sh} & 移行用の \code{agent-host-backup} と \code{agent-host-restore} を置く \\
@@ -1129,6 +1130,24 @@ sudo systemctl reboot
 \end{host}
 再起動後は何もしなくても RDP で接続できる状態に戻る。
 
+\subsection{性能の記録を見る}\label{sec:perf}
+負荷の履歴と速さの測定は、自動で記録される(設定は要らない)。
+\begin{local}
+just perf <ホスト>              # 直近 7 日の履歴と測定の推移
+just perf <ホスト> 28           # 日数を変える(1〜35)
+just perf <ホスト> --json       # 機械で読む形
+just perf-bench <ホスト>        # 速さを今すぐ測る(約 3 分)
+just perf-bench <ホスト> --force  # 忙しくても測る
+\end{local}
+\begin{itemize}
+  \item 負荷の履歴: システム全体は sar(28 日)。GPU(AMD のみ)、利用者ごとのメモリと CPU、gnome-shell のメモリは 5 分ごとに記録する(35 日)
+  \item 速さの測定: 毎晩 04:30 ごろに、直近の成功から 7 日以上経っていて、ホストが空いているときだけ、CPU・メモリ・ディスクを測る。忙しければ翌晩に回す
+  \item BIOS、メモリ、ディスクを変えるときは、\textbf{変える前と後に} \code{just perf-bench} で測る。条件が変わると \code{just perf} に区切りが出る
+  \item 測定のあいだにほかの利用者の CPU が 0.1 コアを超えた回は「ほかの負荷あり」と印が付き、中央値に入らない。基準にする回は、エージェントや RDP のセッションが落ち着いているときに測る
+  \item 利用者とエージェントは、ホストで \code{agent-host-perf report} を sudo なしで読める
+  \item 値の良し悪しの判定はしない。機種によって正しい値が違うので、同じホストの前後で比べる
+\end{itemize}
+
 \subsection{設定やバージョンを変える}\label{sec:versions}
 env.yaml を直したとき、スクリプトや固定するバージョン(スクリプトの先頭の版と SHA256)を直したときは、
 OS を入れなおさずに反映できる。
@@ -1244,6 +1263,7 @@ just restore <ホスト> build/backups/<ホスト>-<日時>.tar.zst
 unset AGENT_HOST_SSH_OPTS; rm -f build/known_hosts.migrate
 just ssh <ホスト>       # sudo systemctl reboot(元の known_hosts でつながる)
 \end{local}
+  取り込みは書き出しを丸ごと \code{/var/tmp} に置いてから展開するので、新しいホストのディスクには、書き出しの大きさに加えて展開する分の空きが要る
   \item \code{just verify <ホスト>} と、受け入れテストの 4・5 を行う
 \end{enumerate}
 
@@ -1268,6 +1288,7 @@ just ssh <ホスト>       # sudo systemctl reboot(元の known_hosts でつな�
 \code{common.yaml} & 全台で共通の値。秘密情報は SOPS と age で値だけ暗号化する \\
 \code{hosts/<ホスト>.yaml} & ホストごとの値。\code{common.yaml} に重ねる \\
 \code{facts/}、\code{docs/} & 台帳、ホストの情報(\code{just facts})、受け入れテストと変更の記録 \\
+\code{perf/<ホスト>/} & 性能の記録の保存(\code{just perf-save}。入れなおしのあとも比べられる) \\
 \bottomrule
 \end{tabularx}}
 
@@ -1382,6 +1403,11 @@ NVIDIA のドライバー(NVIDIA の GPU があるとき) & Ubuntu が推奨す�
 \code{/usr/local/bin/agent-notify} & 通知を送るスクリプト \\
 \code{/usr/local/sbin/agent-host-backup}, \code{agent-host-restore} & 移行の書き出しと取り込み \\
 \code{agent-host-diskcheck.timer} & ディスクの残りの監視(1 時間ごと) \\
+\code{/usr/local/bin/agent-host-perf} & 性能の記録と、まとめて見るスクリプト \\
+\code{agent-host-perf-sample.timer} & sar にない負荷の値の記録(5 分ごと) \\
+\code{agent-host-perf-bench.timer} & 速さの測定(毎晩見て、週 1 回、空いているときだけ) \\
+\code{/var/lib/agent-host/perf/} & 性能の記録(利用者も読める) \\
+\code{/var/log/sysstat/} & sar の記録(28 日) \\
 \code{gnome-headless-session@<利用者>.service} & 利用者ごとのヘッドレスのセッション \\
 \code{/etc/systemd/system/gnome-headless-session@.service.d/} & セッションのユニットの drop-in(静的な gdm、Restart=always) \\
 \code{/etc/gdm3/custom.conf} & 自動ログインを使わない(\code{AutomaticLoginEnable=false}) \\

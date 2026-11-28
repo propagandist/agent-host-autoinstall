@@ -53,7 +53,7 @@ VirtualBox の仮想マシンで、無人インストールから RDP の接続�
 - 手元の PC: [just](https://just.systems/) と、次のどちらか
   - Docker(Linux の道具を Docker の Ubuntu の中で動かす。Windows では Git Bash と Docker Desktop)
   - Linux なら `xorriso`・`python3-yaml`・`shellcheck`(`just test` には `git`・`zstd` も)
-  - ほかに、手順書の PDF(`just guide`)は Docker、`just verify-rdp` は FreeRDP(なければ Docker)、`just vm-test` は VirtualBox か QEMU/KVM(エージェントのホストでは `env.yaml` の `vm`)
+  - ほかに、手順書の PDF(`just guide`)は Docker、`just verify-rdp` は FreeRDP(なければ Docker)、`just vm-test` は VirtualBox か QEMU/KVM(エージェントのホストでは `env.yaml` の `vm`)、`just win-vm`(Windows 11 の VM)は QEMU/KVM と swtpm(同じく `vm`)
 - (任意)ローカル LLM。このホストの Ollama か、LAN の Ollama のサーバーを、Claude Code・Codex・OpenCode から使う(`env.yaml` の `llm`。このホストで動かすならメモリを足す)
 - (任意)UPS。NUT(Network UPS Tools)で見て、バッテリーが少なくなったら正しく終了し、電源が戻ったら起動する(`env.yaml` の `ups`)
 - 8GB 以上の USB メモリと、ISO をそのまま書き込む道具(Windows なら Rufus の DD イメージのモード、Linux なら `dd` など)
@@ -73,6 +73,7 @@ just iso                # build/agent-host.iso を作る → USB に書き込む
 # 入れる先の PC を USB から起動 → 確認なしでインストール → 初回の起動で構成 → 利用者ごとのセッション
 just status <ホスト>    # 置いた版と成功した版、構成、RDP、利用者ごとのセッションの状態を見る
 just verify <ホスト>    # 仕様どおりに構成されたかを確かめる(全体と利用者ごと。読むだけ)
+just perf <ホスト>      # 負荷の履歴と速さの測定を見る
 just rdp <ホスト> <ポート> <ユーザー>   # その利用者の RDP の接続ファイルを作る(env.yaml の users の port と rdp.username)
 ```
 

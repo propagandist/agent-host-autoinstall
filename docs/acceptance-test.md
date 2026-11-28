@@ -13,6 +13,8 @@ SPEC.md §7 の手順。まず仮想マシン(KVM/QEMU、Windows では VirtualB
 | `just verify-rdp <ホスト> [--ask <利用者>] [env.yaml...]` | 利用者ごとに、その人の port で RDP の認証(NLA)が通ること。仮のパスワード(`rdp.initial_password`)で通らなければ「未検証」(本人が変えていれば正常)、`--ask` でその人の今のパスワードを聞いて確かめる。つながらない・TLS のエラーは失敗。画面は開かない(FreeRDP の `+auth-only`)。ポートに足す数は環境変数 `AGENT_HOST_RDP_PORT_OFFSET` | 手元の Docker か `xfreerdp3` |
 | `just vm-test [env.yaml...]` | VM(VirtualBox か QEMU/KVM)に今のスクリプトで作った ISO を入れなおし、下の 1・3・4(認証まで)・8 を人手なしで行い、その都度 `verify` と `verify-rdp` を通す。8 は 1 人目の gnome-shell を落とし、その人だけが戻り、2 人目の gnome-shell が続いていることを見る | VirtualBox か QEMU/KVM(エージェントのホストでは env.yaml の `vm`)、試験用の env.yaml(docs/release.md。users は 2 人以上、port は 3389〜3392)。1〜2 時間。VM の中身は消える |
 
+手元の PC が Windows のときに当たること(リモート デスクトップ接続の画面、半角/全角などのキーの届き方)は、`just win-vm` で Windows 11 の VM(QEMU/KVM。エージェントのホストでは env.yaml の `vm`)を立て、その中の mstsc から `just vm-test` の VM(VM からは 10.0.2.2:13389〜)につないで確かめられる(docs/notes.md「エージェントのホストで Windows の VM を回す」)。
+
 `just vm-test` が通っても、人が確かめるものが残る: 2(各ログインと RDP のパスワードの変更)、4 のうち画面と日本語入力と記号、2 人で同時につなぐこと、5、6、7(LAN の外から)、9。
 
 下の表の「結果」は、このリポジトリでの検証結果(参考)。自分のホストの結果は、構成リポジトリの `docs/hosts/<ホスト>.md`(docs/fleet.md)などに書く。
@@ -85,6 +87,7 @@ sudo ss -tlnp | grep gnome-remote
 | Docker の通信 | 利用者全員が、RDP の端末で `docker run --rm alpine:3 wget -qO- http://example.com` | 全員が取得できる(pasta。just verify は pasta の設定までを見る) |
 | UPS(ups を書いたとき) | ホストで `upsc <name>@localhost`(netclient なら `<name>@<server>`)。UPS の電源プラグを抜いて数十秒で挿しなおす | `ups.status` が `OL`。抜くと「停電: UPS のバッテリーで動いている」、挿すと「UPS: 電源が戻った」が届く。バッテリーが少なくなるまで待つと終了し、電源が戻ると起動する(usb のとき) |
 | ディスクの監視 | `systemctl is-enabled agent-host-diskcheck.timer` | enabled |
+| 性能の記録 | 手元の `just perf <ホスト>`、`just perf-bench <ホスト>`(飛んだら `--force`。CPU の少ない VM では、誰もつないでいないセッションの CPU の空回り #50 で飛ぶ)のあとにもう一度 `just perf <ホスト>` | sar と利用者ごとの値が出る(GPU は AMD のときだけ)。測定のあと「速さの測定」に値が出て、`/var/lib/agent-host/perf/bench-tmp` が残っていない |
 | 移行 | 書き出し → 消す → 取り込み(docs/manual-steps.md の 16。just backup → 消す → just restore) | 利用者全員のログインと ~/work、本人が変えた RDP のパスワードが戻る |
 | 各ツール | `node --version; codex --version; claude --version` | 60-devtools.sh に書いたバージョン |
 | 利用者に sudo がない | `id <名前>` | sudo グループに入っていない。ホームは 700(`stat -c %a /home/<名前>`) |

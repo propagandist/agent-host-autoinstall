@@ -406,7 +406,7 @@ v0.2.0 の VM(メモリ 4GB、CPU 1、zram あり)、Orca 1.4.237 で確かめ�
 - 推定(確かめていない): rootless Docker のコンテナはすべて `app.slice/docker.service` に入るので、コンテナの中の暴走では、ほかのコンテナも一緒に止まる。Orca の画面そのものが膨らんだときは、画面のスコープが止まる(端末は daemon のスコープにつながっていて残るはず)
 - 実機(32GB 以上)で、エージェントを並べたときに圧迫の 50%・20 秒に届くかは未確認
 - **利用者が 2 人のとき(2026-10-25、#15 の作り、VirtualBox で確認)。** oomd は利用者ごとの user@ を別々に見る(`oomctl dump` に user@1001 と user@1002 が 50%・20s で並ぶ)。alice の user のサービス(Orca の端末と同じく app.slice の葉)で 64MB ずつ確保し続けると、約 45 秒で 2.4GB に達し、oomd は「memory pressure for …/user@1001.service being 54.61% > 50.00% for > 20s」で **alice のその単位だけ**を止めた。bob の user@1002 は oomd の記録に出ず、bob の 2 秒ごとのループ、2 人の gnome-shell・ヘッドレスのセッション・RDP のデーモン・Orca は動き続けた(ループの間隔は圧迫の間に最大 alice 7 秒、bob 5 秒)
-- 推定(確かめていない): 圧迫はホスト全体のメモリの取り合いなので、bob の user@ にもかかる(full の累計は bob 37 秒、alice 31 秒)。今回は bob の側が 50%・20 秒に届かなかったが、長く強い圧迫で bob の側が先に閾値を超えると、oomd は bob の中のいちばん大きい単位を止めうる。1 台を何人で使うかは、メモリに余裕を持って決める(SPEC §2)
+- 推定(確かめていない): 圧迫はホスト全体のメモリの取り合いなので、bob の user@ にもかかる(full の累計は bob 37 秒、alice 31 秒)。今回は bob の側が 50%・20 秒に届かなかったが、長く強い圧迫で bob の側が先に閾値を超えると、oomd は bob の中で回収のいちばん盛んな単位を止めうる(systemd の `src/oom/oomd-manager.c` の `oomd_select_by_pgscan_rate`。使用量で選ぶのは swap のとき。#46)。1 台を何人で使うかは、メモリに余裕を持って決める(SPEC §2)
 
 ### 移行の書き出しと取り込みを利用者の権限で(2026-10-25、#23・#24)
 
@@ -422,6 +422,7 @@ Zenn の記事(#1 を題材にしたもの)の推敲で、事実の照合を頼�
 - tests/test_backup.py: 途中のリンクの先の root のファイルが書庫に入らない、元からある相対パスのリンクをたどらない、取り込んだものが利用者の持ち物になる、v0.2.0 の形も取り込める。直す前のコードでは前の 3 つが失敗することを確かめた
 - #24: 80-agent-session.sh の `rm -f "$agent_env"` を `agent_run rm -f` にした。#1 のときに見落とした。パスを変数で受けていたので、ホームのパスを探す grep に当たらなかった
 - VM での書き出しから取り込みまで(同じ VM に戻す形)は、2026-10-25 に v0.3.0 の release ブランチで確かめた(上の「実装のあとの確認」)。別の VM へ入れなおしての通しは未確認(just vm-test は取り込みを試さない)
+- #51(2026-11-03): 実機で 24GB の書き出しを取り込もうとして、`cat: -: No space left on device` で止まった。取り込みは書き出しを `mktemp -d`(`/tmp`)に丸ごと置いてから読むが、26.04 の `/tmp` は tmpfs で、メモリ 30Gi の機械では 16GB だった(ディスクは 890G 余り空いていた)。`TMPDIR=/var/tmp` を付けて手で流すと取り込めた。書庫は記録の取り出し、root の展開、利用者ごとの展開で何回も読むので、標準入力から 1 回で展開する形にはせず、置き場所を `/var/tmp`(ディスクの上)に替えた。tests/test_backup.py で、`TMPDIR` が使えない場所を指していても通ることと、`/var/tmp` に何も残らないことを確かめる(直す前のコードでは失敗した)。直した版で実機の大きい書き出しを取り込むのは未確認
 
 ### 構成リポジトリのひな形の暗号化の漏れ(2026-10-25、#27)
 
@@ -452,11 +453,33 @@ Zenn の記事(#1 を題材にしたもの)の推敲で、事実の照合を頼�
 - パッケージ(Ubuntu 26.04 の apt。2026-10-28 に .deb の中身で確認): `ovmf` 2025.11-3ubuntu7.3 は `ovmf-generic`・`ovmf-amdsev`・`ovmf-inteltdx`・`ubuntu-virt` に依存するだけの移行用のパッケージで、ファイルを持たない。`/usr/share/OVMF/OVMF_CODE_4M.fd`・`OVMF_VARS_4M.fd` は `ovmf-generic` にあるので、それを入れる。`qemu-system-x86` 1:10.2.1+ds-1ubuntu3.3 の推奨には GUI・SPICE・OpenGL などがあるが、画面を出さないので `--no-install-recommends` にする(`apt-get install -s` で新しく入るのは QEMU と依存のライブラリ、seabios、ipxe-qemu、ubuntu-virt など 20 個)
 - vm-test.sh の QEMU の版: `-enable-kvm -machine q35 -cpu host`、UEFI は OVMF の 4M(VARS は VM ごとに写す)、ディスクは virtio(qcow2、40G)、ネットワークは user モードの hostfwd を 127.0.0.1 だけに。VirtualBox の boot1 disk・boot2 dvd と同じく、ディスクを `bootindex=1`、ISO を `bootindex=2` にし、空のディスクからは ISO に落ちて入り、入れたあとはディスクから起動させる(インストーラーが再起動しても、ISO の autoinstall を繰り返さない)。電源断は pid に SIGKILL
 - 確かめたこと(sudo なしで `apt-get download` した qemu-system-x86・ovmf-generic などを利用者の一時ディレクトリに展開して。KVM が使えないので TCG で): 上の引数で QEMU が `-daemonize` して pid を書き、SSH と RDP の転送を 127.0.0.1 で待ち受けた。OVMF は virtio のディスク(Boot0003 "UEFI Misc Device")を先に、DVD(Boot0002)を後に試した。プロセスの名前(`/proc/<pid>/comm`)は `qemu-system-x86`
-- 2026-10-28、core に `vm: true` で just update したあと: 利用者は kvm に入ったが(`/etc/group`)、動いているセッションには効かず、`sg` がなかった。26.04 では `sg`・`newgrp` が `util-linux-extra`(2.41.3。util-linux の newgrp で、`sg <グループ> [[-c] <コマンド>]` の形も受け付ける)に分かれていて、Desktop の既定では入っていない(`login` は 1:4.16.0-2+really2.41.3)。66-vm.sh で一緒に入れる
+- 2026-10-28、エージェントのホストに `vm: true` で just update したあと: 利用者は kvm に入ったが(`/etc/group`)、動いているセッションには効かず、`sg` がなかった。26.04 では `sg`・`newgrp` が `util-linux-extra`(2.41.3。util-linux の newgrp で、`sg <グループ> [[-c] <コマンド>]` の形も受け付ける)に分かれていて、Desktop の既定では入っていない(`login` は 1:4.16.0-2+really2.41.3)。66-vm.sh で一緒に入れる
 - QEMU の user モードのネットワークも 10.0.2.0/24 なので、試験用の env.yaml の `lan_cidrs` は VirtualBox と同じでよい
 - 1 回目の vm-test では、入れた直後の verify-rdp だけが接続で止まった。FreeRDP は Docker(in-ubuntu.sh)の中で動き、手元の 127.0.0.1 を `host.docker.internal` で見ていたが、Linux の rootless Docker(29.9.2)にはこの名前がない(`--add-host host.docker.internal:host-gateway` でも手元の 127.0.0.1 の転送には届かなかった)。`--network host` では届いたので、手元が Linux なら in-ubuntu.sh が `--network host` で動かし、rdp-auth.sh は名前が引けるときだけ置き換える。`vm-test.sh` には実行の権限がなく(Windows の Git Bash では要らない)、Linux の just からは 126 で止まったので付けた
-- 2026-10-28、core(QEMU/KVM。CPU 2、メモリ 4GB、利用者 2 人の env)で `just vm-test`(道具 ae54f66)が 9 項目すべて通った。ISO から起動して利用者 2 人の RDP が待ち受け、`just verify` が終わるまで約 26 分(VirtualBox の CPU 1 では 47〜67 分)。`just verify` は入れた直後・電源を切ったあとともに 210 項目、verify-rdp は 2 人とも 3 回、alice の gnome-shell を落とすと alice だけ新しいセッション(4 → 17)になり bob の gnome-shell は続いた。UEFI は空の virtio のディスクを飛ばして DVD から起動し、インストーラーの再起動のあとはディスクから起動した。動いている利用者のセッションでは `sg kvm` で実行しなおして動いた(環境変数も引き継いだ)
+- 2026-10-28、エージェントのホスト(QEMU/KVM。CPU 2、メモリ 4GB、利用者 2 人の env)で `just vm-test`(道具 ae54f66)が 9 項目すべて通った。ISO から起動して利用者 2 人の RDP が待ち受け、`just verify` が終わるまで約 26 分(VirtualBox の CPU 1 では 47〜67 分)。`just verify` は入れた直後・電源を切ったあとともに 210 項目、verify-rdp は 2 人とも 3 回、alice の gnome-shell を落とすと alice だけ新しいセッション(4 → 17)になり bob の gnome-shell は続いた。UEFI は空の virtio のディスクを飛ばして DVD から起動し、インストーラーの再起動のあとはディスクから起動した。動いている利用者のセッションでは `sg kvm` で実行しなおして動いた(環境変数も引き継いだ)
 - 未確認: 関数に寄せた VirtualBox の版(Windows で回しなおすまで)
+
+### エージェントのホストで Windows の VM を回す(2026-11-14、just win-vm)
+
+- 発端: 手元の PC が Windows のときに当たること(リモート デスクトップ接続の画面と、ホストに届くキー、Git Bash の just)は、利用者の Windows でしか確かめられなかった。エージェントのホストの QEMU/KVM(env.yaml の `vm`)で、Windows 11 の VM を立てて確かめられるようにする
+- 決めたこと: Windows 11 の要件(TPM 2.0・Secure Boot)は外さない。Secure Boot は OVMF の `OVMF_CODE_4M.secboot.fd` と Microsoft の鍵入りの `OVMF_VARS_4M.ms.fd`(どちらも ovmf-generic。q35 の `smm=on` と pflash の `secure=on` が要る)、TPM は swtpm(66-vm.sh で入れる)。virtio のドライバー(版を固定して取る手間)を避け、ディスクは q35 の SATA、NIC は e1000e にした。応答ファイルは QEMU の vvfat(ディレクトリを FAT のディスクに見せる)を USB で渡す。操作は OpenSSH サーバー(PowerShell)、画面は QMP の `screendump`、キーとクリックは QMP の `send-key`・`input-send-event`
+- ISO: Microsoft Evaluation Center の Windows 11 Enterprise 評価版(90 日、日本語)。申し込みのフォームはなく、`go.microsoft.com/fwlink/?linkid=2382604` が ISO に直接転送する(2026-11-14 の転送先は `26300.9457.260913-1737.26h2_ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_ja-jp.iso`、8434176000 バイト)。新しい版が出ると転送先が変わるので、win-vm.sh は転送先のファイルの名前で置き、`iso-name` に記録する
+- swtpm(Ubuntu 26.04 の `swtpm` 0.10.1+ds-1ubuntu3。依存は swtpm-libs・libtpms0 など): sudo なしで `apt-get download` した .deb を展開して確かめた。`swtpm socket --tpm2 --tpmstate dir=...` は空のディレクトリから始まり、`swtpm_setup`(swtpm-tools)なしで Windows 11 が TPM 2.0 として使えた(`Get-Tpm` の TpmPresent・TpmReady が True)。UNIX のソケットのパスは 108 字までで、深いディレクトリに置くと `Path for UnioIO socket is too long` で起動しないので、`$XDG_RUNTIME_DIR` に置く
+- 確かめたこと(エージェントのホスト。i7-4770K、HDD、QEMU 10.2.1、VM は CPU 4・メモリ 6GB): 無人で入り、Windows 11 Enterprise Evaluation 10.0.26300 で `Confirm-SecureBootUEFI` が True。CPU(Haswell)は Windows 11 の対応の一覧にないが、ISO からの新しいインストールでは止まらなかった。キーボードは何も指定しなくても 106(`kbd106.dll`、`PCAT_106KEY`)。ISO の起動から自動ログインまで約 45 分(cache=unsafe)。ホストが重いとき(別の VM が CPU を 200% 使い、load average 10〜14)は、setup.done まで 1 時間 50 分かかった
+- 入れるときに詰まったこと:
+  - vvfat の USB を `removable=on` にしないと、Setup が応答ファイルを読まず、言語の画面で止まった。WinPE からは C: に見え、ファイルも読めたが、Setup が自動で探すのは取り外しのできるメディアの直下だけ
+  - oobeSystem の Microsoft-Windows-International-Core に `LayeredDriver` を書くと、「インストールを完了できませんでした」で止まった(`C:\Windows\Panther\UnattendGC\setupact.log` に 0x80220001、`/settings/LayeredDriver`)。WinPE の International-Core-WinPE の `LayeredDriver` は通る
+  - OpenSSH サーバーを機能の追加(`Add-WindowsCapability`。Windows Update から取る)で入れると、最初のログインから 100 分かかった。Win32-OpenSSH の MSI(版を固定し、sha256 を確かめる)を手元で取って USB で渡すようにした。MSI では setup.ps1 が 1 分半で終わった
+  - 2 回目に入れたとき、OOBE が「問題が発生しました」(OOBEZDP。OOBE の途中で更新を取りに行く段階)で止まった。1 回目は通ったので、ネットワークや Microsoft の側の具合で出たり出なかったりする見込み。「スキップ」を押すと先へ進み、自動ログインして setup.ps1 も通った。ISO から入れる間は VM から外へ出さない(QEMU の `-netdev user` の `restrict=on`。手元からの ssh の転送は効く)ようにし、setup.done が置かれたら止めて、ISO と応答ファイルを外し、外へ出られるようにして立てなおす。そうしてから入れなおした 1 回は OOBEZDP で止まらずに通り、入れる間は VM から外(1.1.1.1:443)へつながらず、立てなおしたあとはつながった(1 回だけなので、ZDP がこれで必ず避けられるかは未確認)
+  - ACPI の電源ボタン(QMP の `system_powerdown`)だけでは、自動ログインしている Windows が 2 分たっても止まらなかった。ssh で `Stop-Computer -Force` を送ると 75 秒で止まった
+  - ssh の出力は既定でシステムのコードページ(CP932)なので、win-vm.sh がコマンドの前に `[Console]::OutputEncoding` を UTF-8 にする。setup.ps1 は Windows PowerShell 5.1 が BOM のない .ps1 を CP932 で読むので、BOM を付けて渡す
+  - WinPE の配列も 106 なので、`type` は 106 の配列で qcode を選ぶ(`:` は apostrophe、`\` は ro)
+- 画面のアプリは、ssh から動かすと画面のないセッションで動いて見えない。タスク スケジューラ(Interactive の Principal)で動かす。タスクを消すと動いているアプリも終わる。連続して起動すると、あとのダイアログが前面を取れず、クリックもキーも届かないように見えた(1 つだけにすると届いた)
+- 確かめたこと(Windows → 試験用の VM の RDP。VM から手元は 10.0.2.2 で、vm-test の VM の転送 13390 に届く):
+  - mstsc で `docs/agent-host.rdp.example` の設定(つなぐ先と利用者名だけを変えた)のファイルを開くと、「リモート デスクトップ接続を開いています」(「このデバイスで自分のアカウントで RDP ファイルを開くことを理解し、許可します」にチェックを入れないと OK が押せない)、署名のない接続の「セキュリティ警告」(クリップボードなどのリソースのチェックは既定で外れている。ファイルの `redirectclipboard:i:1` があってもチェックしないと渡らない見込み。未確認)、「資格情報を入力してください」(ローカルのアカウントでは、ファイルの利用者名が入ったパスワードの欄が出る)、自己署名の証明書の確認(`authentication level:i:2` のとおり)の順に出た。最初のダイアログは、一度許可したあとは出なかった
+  - 1 回目は、つないで 10 秒後に gnome-remote-desktop が `[RDP.RDPGFX] Client did not respond to protocol initiation. Terminating session`(ERRINFO_BAD_CAPABILITIES)で切り、mstsc は黒い画面のまま約 1 分後に切れた(理由 2)。入れた直後の Windows が裏の作業(Defender・TiWorker・索引)で重く、ホストも load average 8(8 スレッド)だったときで、Windows の負荷が下がってからつなぎなおすとデスクトップが開いた。gnome-remote-desktop がグラフィックスの通り道の始まりを 10 秒で打ち切るため、と見ている(待ち時間の値はソースで確かめていない)
+  - 半角/全角(QEMU の qcode は grave_accent)を 1 回押すと、つなぐ先の端末に「`」が約 70 個入り、次のキーを押すまで続いた。実機の「離す → 押す」の順で届いてリピートが続く現象(下の「半角/全角の押しっぱなしで gnome-shell が漏れて固まる」)と同じ症状が、Windows の VM の mstsc から再現した。つなぐ先は英字配列の env(`keyboard_layout: us`)だったので、キーは Zenkaku_Hankaku でなく「`」で届き、IME の切り替えと gnome-shell の漏れ(#36)の経路は通っていない。日本語配列の env での確認は未確認
+- 未確認: Git Bash で just を動かすこと(Git for Windows を入れる手順は win-vm.sh に入れていない)。評価版の 90 日を過ぎたあと(入れなおせばよい)。VM の中の Windows Update が試験の途中で再起動しないか(`NoAutoRebootWithLoggedOnUsers` を入れた)
 
 ### 構成リポジトリの鍵をなくしたときの回復(2026-10-28、Windows の構成リポジトリで確認、#34)
 
@@ -511,6 +534,44 @@ Zenn の記事(#1 を題材にしたもの)の推敲で、事実の照合を頼�
   - 保存を止める設定ではなかった: `HKLM\SYSTEM\CurrentControlSet\Control\Lsa` の `DisableDomainCreds` が 0、リモート デスクトップの `DisablePasswordSaving` のポリシー(HKLM・HKCU)はなし
   - 手で保存すると使われた: 手元の PowerShell で `cmdkey /add:TERMSRV/<ホスト> /user:<ユーザー名> /pass` で保存してからつなぐと、資格情報の画面が出ずにつながった(接続ファイルは使わず、mstsc に接続先を打ち込んだ)。止まっているのはチェック欄からの保存のほう。チェック欄で保存されない理由は未確認。手順書にはこの `cmdkey` を回避策として書いた
 - 別に見つけたこと: `just rdp` は `docs/agent-host.rdp.example` の `username:s:agent` をそのまま写していたので、`rdp.username` が agent でない利用者には、違うユーザー名が初めから入った。3 つ目の引数でユーザー名を渡すようにした(省くとユーザー名の行を消す)。PIN の件とは関係がない(試験は接続ファイルを使わずに行った)
+
+### AMD の GPU が負荷 0% でもクロックを下げないときの電力(2026-11-03、実機で確認、#57)
+
+設定は変えないことにした。
+
+- 発端: RX 570 が 2 枚の実機で、描画している GPU が、`gpu_busy_percent` が 0% でも約 1.2GHz・約 20W だった(30 秒、2 秒ごと。電力は GPU の報告値で、カード全体やコンセントの値ではない)。使っていない GPU は 300MHz・約 5W。このときはエージェントが出力を続けていた
+- 測りなおした結果(300 秒、5 秒ごとを 2 回。RDP は 1 本つないだまま。どちらの GPU も `auto`、`3D_FULL_SCREEN`)。下がった状態が続き、高い値は続かなかった
+  - 描画している GPU: 電力の平均は 7.2W(6.1〜20.7)と 6.7W(6.5〜17.0)、sclk の平均は 375MHz と 335MHz。1GHz を超えたのは 60 回のうち 4 回と 1 回
+  - 使っていない GPU: 電力の平均は 2 回とも 5.8W(5.8〜6.1 と 5.8〜6.7)、sclk の平均は 300MHz と 305MHz
+- 測っている間のエージェントの出力: 止めるよう頼んだが、止まっていたことは確かめられなかった。その利用者の Claude Code の記録(`~/.claude/projects` の `*.jsonl` の時刻)は、2 回の 5 分間とも 0 件だった。ほかのエージェントの出力は見えず、対象のファイルがないときも同じ 0 件になるので、画面が動いていなかったことの証明にはならない
+- `POWER_SAVING` の効果は測っていない。`power_dpm_force_performance_level` が `auto` のまま `pp_power_profile_mode` に 2 を書くと、`Invalid argument` で変わらなかった。`manual` にしてからの書き込みは試していない。2 枚の差が平均で 1W 前後なので、これ以上試さなかった
+- 使っていない GPU で、電力の読み取りが `Device or resource busy` で失敗することがあった(60 回のうち 3 回と 6 回)。runtime suspend に関係するのかは未確認
+- `card` の番号は PCI の順と一致しないことがあるので、`/sys/bus/pci/devices/<pci>/` で見る
+
+### 性能の記録(2026-11-03、#63)
+
+- 発端: 実機の点検は、その場の手作業で軽い負荷のときに測っただけで、実負荷で何が詰まっていたか、BIOS・メモリ・SSD を変えた前後で速くなったかが分からなかった(#60)
+- 決めたこと: 常に取る負荷の履歴(sar と `agent-host-perf sample`)と、週 1 回、空いているときだけ行う速さの測定(`agent-host-perf bench`)を分ける。常駐のデーモンは置かない。しきい値での判定や通知は、値が溜まるまで入れない
+- #63 の設計から変えたこと:
+  - 休止中の GPU(`runtime_status` が `suspended`)の値は読まない。読むと起こしてしまい、測ることで負荷を変えるため
+  - 一時ファイルは `/var/tmp` でなく `/var/lib/agent-host/perf/bench-tmp` に置く。測定は root で動くので、利用者が書ける場所に置いたリンクをたどらないようにする
+- 確かめたこと(VM。QEMU/KVM、CPU 2、メモリ 4GB、利用者 2 人の env):
+  - 入れなおしてから構成の完了まで人手なしで進み、83-perf.sh は 3 分 12 秒(ほぼ apt)。ただし `just vm-test` は上限の 120 分を約 20 秒超えて、待ち受けの項目が `✗` で止まった。後段は `AGENT_HOST_VM_REUSE=1` で流し、verify(性能の記録の節を含む)、verify-rdp、電源を切ったあとの戻り、gnome-shell を落としたときの立ちなおりが通った。**無人で上限時間内に最後まで通ったことは確かめていない**
+  - 5 分ごとのタイマーの sample が動き、再起動のあとも続く。1 回の CPU は約 0.09 秒(`CPUUsageNSec`)、記録は 1 行 0.6〜0.7KB で、この env(3 人分。gdm-greeter も `user-*.slice` なので入る)なら 1 日約 200KB
+  - タイマーからの測定: 発火の時刻だけを `/run` の drop-in で変えて起こし、`--if-due`、空きの判定、`dmidecode` と `powerprofilesctl` を含む条件の取得が `ProtectHome=yes`・`ProtectSystem=strict` の unit の中で動いた(115 秒、CPU 約 50 秒。メモリの最大は `--force` の回で約 27MB)
+  - 忙しいと飛ぶ: 手動は exit 1、タイマーは exit 0 で、どちらも理由を bench.jsonl に残す。測定の途中で `systemctl stop` すると、bench-tmp も fio も残らず、結果の行も書かない
+  - `just perf` の出力と `report --json` にホスト名は入らない
+- 確かめて分かったこと:
+  - 誰も RDP でつないでいなくても、VM では gnome-shell と Orca が CPU 2 個を使い切っていた(#50 の症状)。この状態では空きの判定に通らず、`--force` で測っても「ほかの負荷あり」になって中央値に入らない。#50 が直るまで、CPU の少ないホストでは週 1 回の測定が飛び続けることがある。飛んだことは `just perf` の「測らなかった回」と最後の成功からの日数で分かる。VM では、利用者の slice を `systemctl freeze` で凍らせて確かめた
+  - 測定の直後は測定自身が load average を上げるので、続けて測ると飛ぶ(CPU 2 個で load 0.83)。数分待つか `--force` を付ける
+  - VM の速さの値は比べる基準にならない。同じ VM の 3 回で順次の書き込みが 224〜1497MiB/s、同期の書き込みが 5〜16 IOPS と振れた。下の qcow2 と HDD、手元のページキャッシュの影響とみられる(切り分けはしていない)
+- vm-test の遅さ(#66): HDD のホストで、入れなおしから構成の終わりまでが約 120 分かかった(インストール 47 分、36-minimize.sh 29 分、72-editors.sh 17.5 分)。ホストは CPU に余裕があり(idle 58〜84%)、HDD の使用率が 55〜84% だった。QEMU のディスクを `cache=unsafe` にすると(ゲストの fsync をホストのディスクまで届けない)、同じホスト・同じ形(CPU 2、メモリ 4GB、利用者 2 人の env)で約 29 分になった(2026-11-06。インストール約 18.5 分、36-minimize.sh 1.5 分、72-editors.sh 3.5 分、構成の全体で約 10 分)。vm-test の全体は 51 分で、強制の電源断のあとも verify の 219 項目が通った。HDD の使用率は 10% 前後だった。どちらも 1 回ずつの測定で、ほかの負荷の違いは見ていない
+  - 2026-10-28 の約 26 分は、ホストの機械が今と違った見込みが高い(確かめていない)。そのため、前回との差の原因は分からないままにしている
+- 未確認:
+  - 実機での測定(反映は管理者の作業)。とくに dmidecode のメモリの速度とディスクの型番は、VM では空で取れなかった
+  - 04:30 の実際の発火(発火の仕組みは上の drop-in で確かめた)、7 日経ったときの再測定、35 日で記録が消えること(後の 2 つは `just test` の試験だけ)
+  - 中央値との比較を VM で通すこと(ほかの負荷がない回が 2 回要る。`just test` の試験だけ)
+  - 空きの判定のしきい値(load average / CPU < 0.25、PSI < 5%)と、「ほかの負荷あり」の 0.1 コアが実機に合うか。初期値で、実機の結果を見て直す
 
 ### ローカル LLM(2026-11-14 調査)
 
@@ -569,6 +630,7 @@ Zenn の記事(#1 を題材にしたもの)の推敲で、事実の照合を頼�
 - IP Messenger の名前での検索を、実機の LAN の既定のブロードキャスト(255.255.255.255)で行うこと
 - RDP のクリップボードでのファイルのコピー、Zed での日本語入力
 - 実際の UPS での終了、出力の停止、復電での起動(VM では NUT の dummy-ups で、通知と終了と起動しなおしまで確かめた)
+- AMD の GPU: エージェントが出力を続けているときの電力と、短くクロックが上がる原因、`POWER_SAVING` の効果(#57)
 - 実機の GPU で RDP の画面を符号化すること(Intel の full 版の VA-API、AMD の Mesa、NVIDIA のドライバーと NVENC。Secure Boot のときの NVIDIA)
 - 利用者ごとのヘッドレスのセッションで: TPM のある機械で RDP の認証情報がどこに入るか(TPM に入るとホームの credentials.ini がなく、移行で移らない)、ヘッドレスでも GPU で符号化されるか、Clipboard Indicator が効くか(段 0 の 7)、2 人目以降の Orca Mobile のポート(段 0 の 9)、0.2 のホストから just update で上げたときの移り変わり(seat0 のセッションを終わらせてヘッドレスに移る)
 - 利用者 2 人の VM で、それぞれの rootless Docker で `docker run --rm hello-world` と `docker run --rm alpine:3 wget -qO- http://example.com` が通ること、env.yaml から外した利用者の Docker が止まること、#29 で足した verify の項目が `just vm-test` で通ること(#29)

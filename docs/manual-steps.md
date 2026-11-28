@@ -27,7 +27,7 @@ export AGENT_HOST_SSH_OPTS="-p 2222 -i build/test/id_ed25519"
    - `editors` は入れたいエディター(vscode / neovim / zed)。VS Code は拡張機能も入り(足すなら `vscode_extensions`)、表示が日本語になる。Zed の拡張機能(足すなら `zed_extensions`)は Zed を初めて起動したときに入る
    - `agents` は追加のエージェント(opencode / copilot / antigravity)、`clouds` はクラウドの CLI(aws / gcp / azure。合わせて約 1.8GB)
    - `llm` はローカル LLM(任意)。`local` はこのホストで Ollama を動かし `models` を取得する(メモリを多く使う)、`remote` は LAN の Ollama のサーバー(`url`)につなぐだけ。使い方は下の 9
-   - `vm` は、エージェントがそのホストで `just vm-test` を回すときだけ `true`(QEMU/KVM を入れ、利用者を kvm に入れる。VM 1 台でメモリ 4GB ほど)
+   - `vm` は、エージェントがそのホストで `just vm-test` や `just win-vm`(Windows 11 の VM)を回すときだけ `true`(QEMU/KVM と swtpm を入れ、利用者を kvm に入れる。VM 1 台でメモリ 4GB ほど。Windows は 6GB)
    - `gitea_url` はGitea の URL(任意)、`notify` は通知の送り先(Slack の Webhook と IP Messenger)、`desktop_color` は壁紙の色(台ごとに変えると見分けやすい)
    - `users` は利用者(1 人以上)。1 人ごとに Linux のユーザー、ヘッドレスの GNOME のセッション、RDP のポートを持つ。`port` は人に固定し(例 3389、3390)、`rdp.initial_password` は初回だけの仮のパスワード(本人が最初の RDP で変える。下の 4)。`ssh_authorized_keys` は SFTP でその人のホームに入る公開鍵
    - `dev_ports` は手元の PC から開発サーバーを見るときのポート(利用者全員で共有する。`users` の `port` と重ねない)
@@ -79,6 +79,7 @@ env.yaml は複数のファイルに分けて重ねられる(`just check-env com
 
 ```
 just status <ホスト>   # 構成・待ち受けているポート・利用者ごとのセッション・ディスク・メモリ・失敗した unit
+just perf <ホスト>     # 負荷の履歴と速さの測定(下の 18)
 just logs <ホスト>     # 構成・最後の just update・利用者ごとの first-login とセッションの記録
 just verify <ホスト>   # 仕様どおりかを確かめる(全体と利用者ごと。✗ の行を直す。hello-world を動かすほかは何も変えない)
 just verify-rdp <ホスト>   # 利用者ごとに、仮のパスワードで RDP の認証が通るか(画面は開かない)
@@ -341,6 +342,7 @@ just update <ホスト>   # env.yaml から設定を作りなおし、スクリ�
    unset AGENT_HOST_SSH_OPTS; rm -f build/known_hosts.migrate   # 取り込むと元のホスト鍵に戻るので、一時のものは要らない
    just ssh <ホスト>      # sudo systemctl reboot(元の known_hosts でつながる)
    ```
+   取り込みは書き出しを丸ごと `/var/tmp` に置いてから展開するので、新しいホストのディスクには、書き出しの大きさに加えて展開する分の空きが要る
 7. `just verify <ホスト>` と、受け入れテストの 4・5 を行う
 
 **ホスト鍵:** 入れなおすと SSH のホスト鍵が新しくなり、取り込むと書き出したときの鍵に戻る(sshd も再起動する)。そのため、取り込むまでは手元の known_hosts の鍵と合わず、`just status` も `just restore` も「REMOTE HOST IDENTIFICATION HAS CHANGED」で止まる。known_hosts の古い鍵は消さない(消すと、取り込んだあとにもう一度食い違う)。`StrictHostKeyChecking=no` などで確かめずにつなぐと、書き出し(ログインの情報が入る)と sudo のパスワードを、確かめていない相手に送ることになるので使わない。
@@ -358,6 +360,25 @@ sudo systemctl reboot
 ```
 
 再起動後は何もしなくても RDP で接続できる状態に戻る(受け入れテスト 4)。
+
+## 18. 性能の記録を見る(運用)
+
+負荷の履歴と速さの測定は、自動で記録される(設定は要らない)。
+
+```
+just perf <ホスト>              # 直近 7 日の履歴と、速さの測定の推移(sudo は要らない)
+just perf <ホスト> 28           # 日数を変える(1〜35。sar の記録は 28 日まで)
+just perf <ホスト> --json       # 機械で読む形
+just perf-bench <ホスト>        # 速さを今すぐ測る(約 3 分。sudo のパスワードを聞かれる)
+just perf-bench <ホスト> --force  # 忙しくても測る
+```
+
+- 速さの測定は毎晩 04:30 ごろに、直近の成功から 7 日以上経っていて、ホストが空いているときだけ動く。忙しければ理由を記録して翌晩に回す
+- BIOS、メモリ、ディスクを変えるときは、**変える前と後に** `just perf-bench` で測る。条件が変わると `just perf` に区切りが出て、そこから先は同じ条件の回とだけ比べる
+- 測定のあいだにほかの利用者の CPU が 0.1 コアを超えた回は「ほかの負荷あり」と印が付き、中央値に入らない。基準にする回は、エージェントや RDP のセッションが落ち着いているときに測る
+- 利用者とエージェントは、ホストで `agent-host-perf report` を sudo なしで読める
+- 記録は `/var/lib/agent-host/perf/` にある(負荷は 35 日で消え、測定は残る)。入れなおすと消えるので、前後を比べるなら構成リポジトリに保存する(docs/fleet.md)
+- 値の良し悪しの判定はしない。機種によって正しい値が違うので、同じホストの前後で比べる
 
 ## 付録 A. just を使わない場合
 

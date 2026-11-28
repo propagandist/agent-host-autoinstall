@@ -44,6 +44,7 @@ git config gitflow.prefix.versiontag v
 VM の道具は自動で選ぶ(`AGENT_HOST_VM_BACKEND` で `virtualbox` か `qemu` に決められる)。VBoxManage があれば VirtualBox、なくて QEMU と `/dev/kvm` があれば QEMU/KVM。
 
 - エージェントのホストで回すときは、そのホストの env.yaml で `vm: true` にして `just update` する(66-vm.sh が QEMU/KVM と UEFI のファームウェアを入れ、利用者を kvm に入れる)。kvm のグループは次のログインから効くが、それまでも vm-test が `sg kvm` で実行しなおすので、そのまま回せる
+- Windows の側(リモート デスクトップ接続)を確かめるときは、`just win-vm up` で Windows 11 の VM を立てる(初回は ISO と OpenSSH の MSI を取り、HDD のホストで 1〜2 時間で入る)。操作は `just win-vm ssh`・`gui`・`screenshot`・`keys`・`type`・`click`(`scripts/local/win-vm.sh` の先頭)。メモリを 6GB 使うので、vm-test の VM と同時に動かすときはホストの空きを見る
 - QEMU の VM は `build/vm/<名前>/` に置く(ディスク、UEFI の変数、pid、シリアルのログ `serial.log`)。画面は出さない
 - ほかの利用者と共有するホストでは、転送のポートを取り合わないよう人ごとに変える(`AGENT_HOST_VM_SSH_PORT`(既定 2222)、`AGENT_HOST_VM_RDP_PORT_OFFSET`(既定 10000))。使われていれば、入れなおす前に止まる
 - 人が見ていないので、sudo のパスワードは `AGENT_HOST_SUDO_PASSWORD` で渡す
