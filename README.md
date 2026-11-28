@@ -54,6 +54,7 @@ VirtualBox の仮想マシンで、無人インストールから RDP の接続�
   - Docker(Linux の道具を Docker の Ubuntu の中で動かす。Windows では Git Bash と Docker Desktop)
   - Linux なら `xorriso`・`python3-yaml`・`shellcheck`(`just test` には `git`・`zstd` も)
   - ほかに、手順書の PDF(`just guide`)は Docker、`just verify-rdp` は FreeRDP(なければ Docker)、`just vm-test` は VirtualBox か QEMU/KVM(エージェントのホストでは `env.yaml` の `vm`)、`just win-vm`(Windows 11 の VM)は QEMU/KVM と swtpm(同じく `vm`)
+- (任意)Samba。利用者が手元のエクスプローラーで自分のホームをネットワーク ドライブとして開き、ファイルをやり取りする(`env.yaml` の `samba`。パスワードは RDP と同じで、本人が `agent-host-passwd` で一緒に変える)
 - (任意)ローカル LLM。このホストの Ollama か、LAN の Ollama のサーバーを、Claude Code・Codex・OpenCode から使う(`env.yaml` の `llm`。このホストで動かすならメモリを足す)
 - (任意)UPS。NUT(Network UPS Tools)で見て、バッテリーが少なくなったら正しく終了し、電源が戻ったら起動する(`env.yaml` の `ups`)
 - 8GB 以上の USB メモリと、ISO をそのまま書き込む道具(Windows なら Rufus の DD イメージのモード、Linux なら `dd` など)

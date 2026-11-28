@@ -240,5 +240,75 @@ class TestRestore(unittest.TestCase):
         self.assertEqual(pwd.getpwuid(os.stat(f"{HOME}/.legacy/file").st_uid).pw_name, "agent")
 
 
+def samba_hash(user):
+    """Samba の記録にある <user> の NT ハッシュ。アカウントがなければ空。"""
+    r = subprocess.run(["pdbedit", "-L", "-w", "-u", user], capture_output=True, text=True)
+    return r.stdout.split(":")[3] if r.returncode == 0 else ""
+
+
+@unittest.skipUnless(IN_CONTAINER and shutil.which("pdbedit"), "使い捨てのコンテナの中で root のときで、Samba があるときだけ")
+class TestSambaPasswords(unittest.TestCase):
+    """本人が変えた Samba のパスワードを、書き出しと取り込みで保つこと(Issue #76)。"""
+
+    @classmethod
+    def setUpClass(cls):
+        TestBackupExcludes.setUpClass()
+        write("/var/lib/agent-host/provisioned", "")
+        for link in (f"{HOME}/.docker", f"{HOME}/.local/share"):
+            if os.path.islink(link):
+                os.remove(link)
+
+    def tearDown(self):
+        write("/opt/agent-host/env.sh", "AH_USERS=agent\n")
+
+    def backup(self):
+        out = tempfile.mkdtemp()
+        archive = os.path.join(out, "backup.tar.zst")
+        with open(archive, "wb") as f:
+            subprocess.run(["bash", os.path.join(REPO, "scripts", "migrate", "agent-host-backup")],
+                           stdout=f, stderr=subprocess.PIPE, check=True)
+        return archive
+
+    def set_password(self, pw):
+        subprocess.run(["smbpasswd", "-a", "-s", "agent"], input=f"{pw}\n{pw}\n", text=True, check=True,
+                       capture_output=True)
+
+    def test_changed_password_is_kept(self):
+        self.set_password("changed-by-user-1")
+        want = samba_hash("agent")
+        archive = self.backup()
+        manifest = run("tar", "--zstd", "-xOf", archive, "agent-host-manifest.txt").stdout
+        self.assertIn("samba_passwords=1", manifest.splitlines())
+        # 取り込み先は仮のパスワードのアカウント(45-samba.sh が作ったもの)
+        self.set_password("initial-password")
+        self.assertNotEqual(samba_hash("agent"), want)
+        write("/opt/agent-host/env.sh", "AH_USERS=agent\nAH_SAMBA=1\n")
+        r = restore(archive)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(samba_hash("agent"), want)
+        # ハッシュはホームの外の / には置かない
+        self.assertFalse(os.path.exists("/agent-host-samba.txt"))
+
+    def test_account_is_created_when_missing(self):
+        self.set_password("changed-by-user-2")
+        want = samba_hash("agent")
+        archive = self.backup()
+        run("pdbedit", "-x", "-u", "agent")
+        write("/opt/agent-host/env.sh", "AH_USERS=agent\nAH_SAMBA=1\n")
+        r = restore(archive)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(samba_hash("agent"), want)
+
+    def test_not_restored_without_samba(self):
+        self.set_password("changed-by-user-3")
+        archive = self.backup()
+        self.set_password("initial-password")
+        before = samba_hash("agent")
+        r = restore(archive)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(samba_hash("agent"), before)
+        self.assertIn("samba を選んでいない", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -153,6 +153,7 @@ class TestValid(Case):
             agents=["opencode"],
             clouds=["aws", "gcp", "azure"],
             vm=True,
+            samba=True,
             dev_ports=[3000, "8000:8099"],
             desktop_color="#123abc",
             gitea_url="https://gitea.example.internal/",
@@ -167,6 +168,7 @@ class TestValid(Case):
         self.assertEqual(env["AH_VSCODE_EXTENSIONS"], "hashicorp.terraform@2.40.0 ms-python.python")
         self.assertEqual(env["AH_CLOUDS"], "aws gcp azure")
         self.assertEqual(env["AH_VM"], "1")
+        self.assertEqual(env["AH_SAMBA"], "1")
         self.assertEqual(env["AH_DEV_PORTS"], "3000 8000:8099")
         self.assertEqual(env["AH_GITEA_URL"], "https://gitea.example.internal")  # 末尾の / は落とす
         self.assertEqual(env["AH_IPMSG_TO"], "someone 192.0.2.20")
@@ -482,6 +484,7 @@ class TestRejected(Case):
             (dict(dev_ports=["4000:3000"]), "始め:終わり の順"),
             (dict(notify={"ipmsg_broadcast": ["::1"]}), "IPv4"),
             (dict(vm="true"), "vm は真偽値"),
+            (dict(samba="yes"), "samba は真偽値"),
             (dict(vm=1), "vm は真偽値"),
         ]
         for kw, message in cases:
@@ -493,6 +496,7 @@ class TestRejected(Case):
                                                 "ssh_authorized_keys": ["ecdsa-sha2-nistp256 AAAAE2Vj= a@b"]},
                                       vm=False)))
         self.assertEqual(read_env_sh(os.path.join(out, "env.sh"))["AH_VM"], "0")
+        self.assertEqual(read_env_sh(os.path.join(out, "env.sh"))["AH_SAMBA"], "0")
 
     def test_users(self):
         def u(**kw):

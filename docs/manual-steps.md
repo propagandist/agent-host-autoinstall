@@ -28,6 +28,7 @@ export AGENT_HOST_SSH_OPTS="-p 2222 -i build/test/id_ed25519"
    - `agents` は追加のエージェント(opencode / copilot / antigravity)、`clouds` はクラウドの CLI(aws / gcp / azure。合わせて約 1.8GB)
    - `llm` はローカル LLM(任意)。`local` はこのホストで Ollama を動かし `models` を取得する(メモリを多く使う)、`remote` は LAN の Ollama のサーバー(`url`)につなぐだけ。使い方は下の 9
    - `vm` は、エージェントがそのホストで `just vm-test` や `just win-vm`(Windows 11 の VM)を回すときだけ `true`(QEMU/KVM と swtpm を入れ、利用者を kvm に入れる。VM 1 台でメモリ 4GB ほど。Windows は 6GB)
+   - `samba` は、利用者が手元のエクスプローラーで自分のホームを開けるようにするときだけ `true`(下の 14。LAN に 445 番を開ける)
    - `gitea_url` はGitea の URL(任意)、`notify` は通知の送り先(Slack の Webhook と IP Messenger)、`desktop_color` は壁紙の色(台ごとに変えると見分けやすい)
    - `users` は利用者(1 人以上)。1 人ごとに Linux のユーザー、ヘッドレスの GNOME のセッション、RDP のポートを持つ。`port` は人に固定し(例 3389、3390)、`rdp.initial_password` は初回だけの仮のパスワード(本人が最初の RDP で変える。下の 4)。`ssh_authorized_keys` は SFTP でその人のホームに入る公開鍵
    - `dev_ports` は手元の PC から開発サーバーを見るときのポート(利用者全員で共有する。`users` の `port` と重ねない)
@@ -93,25 +94,23 @@ just footprint <ホスト> 60 # メモリと CPU を、サービス・利用者�
 env.yaml の `users` を直して `just update <ホスト>`。
 
 - 足す: ユーザーを作り、構成をその人の分も行い、セッションを立てる。`port` はほかの人と重ねない
-- 外す: ユーザーとホーム(ログインと作業)は残したまま、ログインを止める。期限切れにし(鍵の SSH も拒まれる)、SSH の `AllowUsers` から外し、セッション・linger・rootless Docker・ufw のその人のポートを止める。`users` に戻せば、同じホームで使える
+- 外す: ユーザーとホーム(ログインと作業)は残したまま、ログインを止める。期限切れにし(鍵の SSH も拒まれる)、SSH の `AllowUsers` から外し、セッション・linger・rootless Docker・ufw のその人のポート・Samba のアカウントを止める。`users` に戻せば、同じホームで使える
 - 並べ替えても、残った人の `port`(と接続ファイル)は変わらない
 
 ## 4. RDP のパスワードを変える(本人が最初の RDP で)
 
-env.yaml の `rdp.initial_password` は初回だけの仮の値で、ISO と構成リポジトリの管理者にも見える。最初に RDP で入ったら、本人が自分の端末で変える。
+env.yaml の `rdp.initial_password` は初回だけの仮の値で、ISO と構成リポジトリの管理者にも見える。最初に RDP で入ったら、本人が自分の端末(Xfce Terminal など)で変える。
 
 ```
-grdctl --headless rdp set-credentials <rdp.username> <新しいパスワード>
-systemctl --user restart gnome-remote-desktop-headless.service
+agent-host-passwd
 ```
 
-- ユーザー名は env.yaml の `rdp.username` と同じにする
-- 2 行目で RDP のデーモンを再起動するまでは、古いパスワードのままになる(デーモンは起動したときの認証情報を使い続ける。VirtualBox で確認)。再起動すると今の接続が切れるので、新しいパスワードで入りなおす。セッションと端末の中の処理は続く
-- 「Init TPM credentials failed because No TPM device found, using GKeyFile as fallback」は、TPM のない機械では毎回出る(ファイルに保存したという意味で、失敗ではない)
-- 端末の履歴にパスワードが残るので、気になるなら打ったあとに `history -d` で消す
-- `just update` は、RDP の認証情報がまだないときだけ仮の値を入れるので、変えたパスワードは上書きされない。移行(下の「移行」)でも、ホームごと移る
+- 新しいパスワードを 2 回尋ねる(8 文字以上)。env.yaml の `samba` を選んだ台では、Samba(下の 14)のパスワードも同じ値に変えるので、先に今のパスワードも尋ねる。Samba をあとから使い始めた台で、RDP のパスワードを変えたことがある人は、今のパスワードに Samba の仮のパスワード(`rdp.initial_password`)を入れる
+- 終わると RDP のデーモンを再起動する(デーモンは起動したときの認証情報を使い続けるため。VirtualBox で確認)。今の接続が切れるので、新しいパスワードで入りなおす。セッションと端末の中の処理は続く
+- 手で変えるときは `grdctl --headless rdp set-credentials <rdp.username> <新しいパスワード>` のあと `systemctl --user restart gnome-remote-desktop-headless.service`(Samba は変わらない。端末の履歴にパスワードが残る)。「Init TPM credentials failed because No TPM device found, using GKeyFile as fallback」は、TPM のない機械では毎回出る(ファイルに保存したという意味で、失敗ではない)
+- `just update` は、RDP の認証情報(と Samba のアカウント)がまだないときだけ仮の値を入れるので、変えたパスワードは上書きされない。移行(下の「移行」)でも移る
 - 変えたあとの `just verify-rdp` は、その人を「未検証」と出す(失敗ではない)。今のパスワードで確かめるなら `just verify-rdp <ホスト> --ask <名前> <env.yaml>`
-- 忘れたとき: 管理者が `sudo rm <その人のホーム>/.local/share/gnome-remote-desktop/credentials.ini` で消してから `just update <ホスト>` を実行すると、仮の値に戻る(デーモンも再起動する)(TPM のある機械では認証情報が TPM に入り、このファイルがないことがある。未確認)
+- 忘れたとき: 管理者が `sudo rm <その人のホーム>/.local/share/gnome-remote-desktop/credentials.ini` で消してから `just update <ホスト>` を実行すると、RDP が仮の値に戻る(デーモンも再起動する)(TPM のある機械では認証情報が TPM に入り、このファイルがないことがある。未確認)。Samba を使う台では `sudo pdbedit -x -u <名前>` で Samba のアカウントも消してから `just update <ホスト>` を実行すると、仮の値で作りなおす
 
 ## 5. RDP でつなぐ
 
@@ -260,7 +259,23 @@ Orca は 6768 番を普段は 127.0.0.1 だけで待ち受け、ペアリング�
 - 版: ホストの Orca は 1.4.237 に固定して hold している。手元の Orca と版が違うと、非互換のプロトコルと出て切れることがある。そのときは手元の Orca をホストの版に合わせるか、ホストの版を上げる(15。未確認)
 - このホストで使わないもの: `orca serve`(デスクトップの Orca がすでに公開しているので、重ねて起動しない。Orca の文書の注意)。Orca の SSH worktrees(利用者の SSH は SFTP 専用で、ポート転送も止めているので使えない)
 
-## 14. ファイルのやり取り(SFTP)
+## 14. ファイルのやり取り(Samba・SFTP)
+
+手元の PC とホストの間でファイルをやり取りするには、Samba(env.yaml の `samba` を選んだ台。手元に何も入れず、鍵も要らない)か SFTP(鍵を登録した人)を使う。小さなファイルは、RDP のクリップボードでのコピー&貼り付けでも渡せる(未確認)。
+
+### Samba(エクスプローラーのネットワーク ドライブ)
+
+env.yaml で `samba: true` にした台では、利用者が自分のホーム全体(`/home/<名前>`。作業の置き場所 `work` や、Chrome のダウンロード `Downloads` を含む)を開ける。ほかの人のホームには入れない。
+
+- Windows: エクスプローラーの「PC」→「…」→「ネットワーク ドライブの割り当て」で、フォルダーに `\\<ホスト>\<利用者の name>` を入れ、「サインイン時に再接続する」を選ぶ。資格情報を尋ねられたら、ユーザー名 `<ホスト>\<利用者の name>` と、RDP と同じパスワードを入れ、「資格情報を記憶する」を選ぶ
+- macOS: Finder の「移動」→「サーバへ接続」で `smb://<ホスト>/<利用者の name>`
+- `<ホスト>` は RDP でつなぐときと同じ名前か IP アドレス(NetBIOS の名前の通知は使わないので、ネットワークの一覧には出ない)
+- パスワードは RDP と同じで、本人が `agent-host-passwd` で一緒に変える(上の 4)。5 回続けて間違えると 10 分入れなくなる
+- 接続は SMB3 と暗号化だけ。LAN(`lan_cidrs`)の外からは届かない
+- Windows から置いたファイルには実行権が付かない(git の差分に mode の変更が出ない)
+- Windows 11 の次の大きな版では、ネットワークの NTLM が既定で止まる予定が出ている(Microsoft の発表。新しいポリシーで戻せる)。その版の Windows からつなげなくなったら、そのポリシーで NTLM を許す(推定。docs/notes.md)
+
+### SFTP
 
 env.yaml の `users` の `ssh_authorized_keys` に公開鍵を書いた人は、SFTP でその利用者に入れる(シェルには入れない)。作業の置き場所は `/home/<名前>/work`。
 
@@ -280,8 +295,6 @@ Windows では [WinSCP](https://winscp.net/) を使う。
 
 macOS や Linux からは、FileZilla か、端末の `sftp <名前>@<ホスト>` を使う。FileZilla は公式サイトの標準のインストーラーにほかのソフトの勧誘が付くので、付かない版を選ぶ。
 
-小さなファイルは、RDP のクリップボードでのコピー&貼り付けでも渡せる(未確認)。
-
 ## 15. 設定やスクリプトを変えたとき(運用)
 
 env.yaml を直したとき、スクリプトや固定するバージョンを直したときは、OS を入れなおさずに反映できる。ただし、インストールのときにしか効かない項目もある(下の表)。
@@ -294,10 +307,11 @@ just update <ホスト>   # env.yaml から設定を作りなおし、スクリ�
 |---|---|---|
 | `hostname`・`network`・`keyboard_layout` | **反映しない(入れなおす)** | インストールのときだけ効く。`hostname` を変えた env.yaml では、ホスト名の照合で止まる。ネットワークを変えると SSH が切れて戻せない恐れがあるので、反映しない |
 | `sysadmin` | 反映する | 鍵とパスワードを env.yaml の内容に置き換える(下の注意) |
-| `users` | 反映する | 足した人は作ってセッションを立て、外した人はログインとセッションを止める(上の 3)。`rdp.initial_password` は、その人に RDP の認証情報がまだないときだけ入る(変えたパスワードは上書きしない) |
+| `users` | 反映する | 足した人は作ってセッションを立て、外した人はログインとセッションを止める(上の 3)。`rdp.initial_password` は、その人に RDP の認証情報(と Samba のアカウント)がまだないときだけ入る(変えたパスワードは上書きしない) |
 | `desktop_color` | 反映する(セッション) | セッションが動いていればその場で、そうでなければ次にセッションが立つときに。Dock も、入っているエディターが変わると入れなおす |
 | `editors`・`agents`・`clouds`・`vscode_extensions`・`zed_extensions` | 足すだけ | 外しても消さない(消すときは手で)。Zed の拡張機能は次に Zed を起動したときに入る |
 | `vm` | 反映する | `true` で QEMU/KVM を入れて利用者を kvm に入れ、`false` で kvm から外す(入れた道具は消さない)。kvm のグループは次のログインから効く |
+| `samba` | 反映する | `true` で Samba を入れて 445 番を開け、利用者の Samba のアカウントをまだないときだけ仮のパスワード(`rdp.initial_password`)で作る。`false` で smbd を止めて 445 番を閉じる(パッケージとアカウントは消さない) |
 | `llm` | 反映する | `local` は Ollama を動かしなおし、まだないモデルを取得する(外したモデルは消さない)。`none` に戻すと Ollama を止め、エージェントの設定から外す。API キーは次にセッションが立つときに効く |
 | `lan_cidrs`・`dev_ports` | 足すだけ | ufw の許可は外しても消えない(下の注意) |
 | `proxy`・`ca_certs`・`ntp_servers`・`gitea_url`・`notify`・`ups` | 反映する | 利用者の環境変数(プロキシ、Gitea の URL、クラウドの CLI の設定など)は、セッションが動いていれば次にセッションが立つときに効く |
@@ -307,7 +321,7 @@ just update <ホスト>   # env.yaml から設定を作りなおし、スクリ�
 - env.yaml のホスト名と、つないだホストの名前が違うと止まる(別のホストの設定を流さないため)
 - 元の一式はホストの `/opt/agent-host.prev` に残る
 - sysadmin の SSH の鍵とパスワードは、env.yaml の `sysadmin` に置き換わる(ホストで手で足した鍵や `passwd` で替えたパスワードは戻る)。鍵を替えるときは、今つないでいる鍵を外さない順で行う。反映のあと、入りなおせるかを確かめ、入れなければ止まって知らせる
-- RDP のパスワードは本人が変える(上の 4)。env.yaml の `rdp.initial_password` を替えても、すでに認証情報がある人には効かない
+- RDP と Samba のパスワードは本人が変える(上の 4)。env.yaml の `rdp.initial_password` を替えても、すでに認証情報がある人には効かない
 - NVIDIA の GPU があるのにドライバーが入っていないと、構成の記録に注意が出る。`just ssh <ホスト>` → `sudo ubuntu-drivers install` → 再起動
 - 反映したら `just verify <ホスト>` で、固定の版と設定が仕様どおりかを確かめる
 - どの版の道具(と構成)を置いたかは `/opt/agent-host/BUILD-INFO` に残り、`just status <ホスト>` の「置いた版」に出る。構成が最後まで成功した版は `/var/lib/agent-host/BUILD-INFO.ok` に残り、「最後に適用に成功した版」に出る。just update が途中で失敗すると「構成: 前回の実行が最後まで終わっていない」と出るので、`just logs` の「最後の just update」(ホストの `/var/log/agent-host-update.log`)で止まったスクリプトを見て、直してから just update する。台帳のための情報(機種、シリアル、MAC、鍵の指紋)は `just facts <ホスト>`
@@ -318,7 +332,7 @@ just update <ホスト>   # env.yaml から設定を作りなおし、スクリ�
 
 ## 16. 環境を入れ替える(OS の入れなおし、機種の交換)
 
-利用者(env.yaml の `users`)全員の分を移す。取り込むのは、新しいホストの `users` にいる名前の分だけ(同じ名前で合わせる)。ホストの身元(SSH のホスト鍵、利用者ごとの RDP の証明書と、本人が変えた RDP のパスワード)、ログインと設定(エージェント、GitHub・Gitea の CLI、クラウドの CLI、Orca、エディター)、`~/work` と Orca の worktree を移す。ツールの本体、mise の言語、Docker のイメージ、Chrome のプロファイル、ローカル LLM のモデル(`llm.models`。構成のときに取得しなおす)は移さない(作りなおせる)。`~/work` の中の `node_modules`・`__pycache__`・`.venv` と Orca のキャッシュも除く(取り込みの最後に、除いたものが出る。`npm install` や `uv sync` で作りなおす)。ほかの名前(`dist`、`target` など)は、ビルドの出力でも除かない。ホームの分は、書き出しも取り込みもその利用者の権限で行う。利用者に読めないもの(rootless Docker のコンテナが作ったデータなど)は書き出さず、書き出しと取り込みの最後に一覧が出る(移すなら、元のホストで読めるようにしてから書き出しなおす)。取り込み先のホームに、ホームの外を指すリンクがあると、その利用者の取り込みは失敗する(ほかの人の分とホストの身元は取り込み、最後に失敗として終わる)。
+利用者(env.yaml の `users`)全員の分を移す。取り込むのは、新しいホストの `users` にいる名前の分だけ(同じ名前で合わせる)。ホストの身元(SSH のホスト鍵、利用者ごとの RDP の証明書と、本人が変えた RDP と Samba のパスワード。Samba は新しいホストでも `samba` を選んでいるときだけ取り込む)、ログインと設定(エージェント、GitHub・Gitea の CLI、クラウドの CLI、Orca、エディター)、`~/work` と Orca の worktree を移す。ツールの本体、mise の言語、Docker のイメージ、Chrome のプロファイル、ローカル LLM のモデル(`llm.models`。構成のときに取得しなおす)は移さない(作りなおせる)。`~/work` の中の `node_modules`・`__pycache__`・`.venv` と Orca のキャッシュも除く(取り込みの最後に、除いたものが出る。`npm install` や `uv sync` で作りなおす)。ほかの名前(`dist`、`target` など)は、ビルドの出力でも除かない。ホームの分は、書き出しも取り込みもその利用者の権限で行う。利用者に読めないもの(rootless Docker のコンテナが作ったデータなど)は書き出さず、書き出しと取り込みの最後に一覧が出る(移すなら、元のホストで読めるようにしてから書き出しなおす)。取り込み先のホームに、ホームの外を指すリンクがあると、その利用者の取り込みは失敗する(ほかの人の分とホストの身元は取り込み、最後に失敗として終わる)。
 
 1. Orca とエージェントの作業を止める(書き出しの途中で書き換わらないように)
 2. 書き出す。sudo のパスワードを 1 回聞かれる。ホストには保存されない

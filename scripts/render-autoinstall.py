@@ -39,6 +39,7 @@ KNOWN_KEYS = {
     "agents": None,
     "clouds": None,
     "vm": None,
+    "samba": None,
     "llm": {"mode", "url", "api_key", "models", "default_model", "context_length"},
     "notify": {"slack_webhook_url", "ipmsg_to", "ipmsg_broadcast"},
     "ups": {"mode", "driver", "port", "server", "name", "username", "password"},
@@ -74,7 +75,7 @@ TYPES = {
     "hostname": str, "keyboard_layout": str, "desktop_color": str, "gitea_url": str,
     "ca_certs": list, "ntp_servers": list, "editors": list, "vscode_extensions": list, "zed_extensions": list,
     "agents": list, "clouds": list, "dev_ports": list, "lan_cidrs": list, "users": list,
-    "network": dict, "proxy": dict, "notify": dict, "sysadmin": dict, "ups": dict, "vm": bool, "llm": dict,
+    "network": dict, "proxy": dict, "notify": dict, "sysadmin": dict, "ups": dict, "vm": bool, "samba": bool, "llm": dict,
     "network.mode": str, "network.interface": str, "network.address": str, "network.gateway": str,
     "network.dns": list, "network.search": list,
     "proxy.url": str, "proxy.no_proxy": str,
@@ -137,13 +138,13 @@ def check_types(env):
 #   relogin: just update のあと、セッションが動いていればその場で、そうでなければ次にセッションが立つときに反映する
 #   install: インストールのときだけ効く(変えるなら入れなおす)
 # users は update(足した人は作り、外した人は止める)。ただし rdp.initial_password は、その利用者に RDP の
-# 認証情報がまだないときだけ入れる(本人が変えた値を上書きしない)
+# 認証情報(samba を選んだ台では Samba のアカウントも)がまだないときだけ入れる(本人が変えた値を上書きしない)
 UPDATE_SCOPE = {
     "hostname": "install", "keyboard_layout": "install", "network": "install",
     "sysadmin": "update", "proxy": "update", "ca_certs": "update", "ntp_servers": "update",
     "users": "update", "editors": "update", "vscode_extensions": "update",
-    "zed_extensions": "update", "gitea_url": "update", "agents": "update", "clouds": "update", "vm": "update", "notify": "update",
-    "dev_ports": "update", "lan_cidrs": "update", "ups": "update", "llm": "update",
+    "zed_extensions": "update", "gitea_url": "update", "agents": "update", "clouds": "update", "vm": "update",
+    "samba": "update", "notify": "update", "dev_ports": "update", "lan_cidrs": "update", "ups": "update", "llm": "update",
     "desktop_color": "relogin",
 }
 
@@ -353,6 +354,7 @@ def main():
         if c not in ("aws", "gcp", "azure"):
             fail(f"clouds の {c} は使えない(aws, gcp, azure)")
     vm = env.get("vm") is True
+    samba = env.get("samba") is True
     desktop_color = str(env.get("desktop_color") or "")
     if desktop_color and not re.fullmatch(r"#[0-9a-fA-F]{6}", desktop_color):
         fail("desktop_color は #RRGGBB の形にする")
@@ -485,6 +487,7 @@ def main():
         f"AH_AGENTS={shlex.quote(' '.join(agents))}",
         f"AH_CLOUDS={shlex.quote(' '.join(clouds))}",
         f"AH_VM={int(vm)}",
+        f"AH_SAMBA={int(samba)}",
         f"AH_VSCODE_EXTENSIONS={shlex.quote(' '.join(vscode_extensions))}",
         f"AH_ZED_EXTENSIONS={shlex.quote(' '.join(zed_extensions))}",
         f"AH_DESKTOP_COLOR={shlex.quote(desktop_color)}",

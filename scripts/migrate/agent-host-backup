@@ -81,6 +81,17 @@ add_user_paths() {
 }
 for_each_user add_user_paths
 
+# Samba のパスワード(env.yaml の samba。本人が agent-host-passwd で変えたもの)。Samba の記録(passdb.tdb)は丸ごと移さず、
+# 利用者ごとの NT ハッシュだけを「名前:ハッシュ」の行で移す(取り込み先の env.yaml にいる人の分だけを取り込めるように)
+: >"$work/agent-host-samba.txt"
+if command -v pdbedit >/dev/null; then
+    for u in $AH_USERS; do
+        # Samba のアカウントのない人(pdbedit が 255 で終わる)は飛ばす
+        { pdbedit -L -w -u "$u" 2>/dev/null || true; } | awk -F: -v u="$u" '$1 == u && $4 ~ /^[0-9A-F]{32}$/ {print u ":" $4}'
+    done >"$work/agent-host-samba.txt"
+fi
+chmod 600 "$work/agent-host-samba.txt"
+
 existing=()
 for p in "${paths[@]}"; do
     [ -e "/$p" ] && existing+=("$p")
@@ -96,6 +107,7 @@ done
     done
     echo "node=$(node --version 2>/dev/null || echo none)"
     echo "codex=$(codex --version 2>/dev/null || echo none)"
+    echo "samba_passwords=$(grep -c . "$work/agent-host-samba.txt" || true)"
     [ "${#existing[@]}" -eq 0 ] || printf 'path=%s\n' "${existing[@]}"
     cat "$work"/paths.* | sed 's/^/path=/'
     cat "$work"/exclude.* | sed 's/^/excluded=/'
@@ -131,9 +143,9 @@ fi
 echo 0 >"$work/rc"
 {
     if [ "${#existing[@]}" -gt 0 ]; then
-        tar -cf - -C "$work" agent-host-manifest.txt -C / "${existing[@]}"
+        tar -cf - -C "$work" agent-host-manifest.txt agent-host-samba.txt -C / "${existing[@]}"
     else
-        tar -cf - -C "$work" agent-host-manifest.txt
+        tar -cf - -C "$work" agent-host-manifest.txt agent-host-samba.txt
     fi
     for_each_user write_user_tar
 } | zstd -q -c

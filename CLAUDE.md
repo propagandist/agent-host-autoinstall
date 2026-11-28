@@ -41,6 +41,7 @@ scripts/
     36-minimize.sh          # 要らないサービスを止める、snap・kdump の削除、zram、電源、GRUB
     37-gpu.sh               # RDP の画面の符号化を GPU に任せる(Intel の VA-API の full 版、Vulkan、vainfo)
     40-ssh-ufw.sh
+    45-samba.sh             # env.yaml の samba を選んだら、Samba で利用者のホームを共有する(SMB3 と暗号化だけ。パスワードは RDP と同じ)
     50-updates.sh
     60-devtools.sh
     62-agents.sh            # env.yaml の agents で選んだ追加のエージェント
@@ -64,6 +65,7 @@ scripts/
   notify/agent-host-ups-notify # NUT の upsmon から呼ぶ、UPS の通知(agent-notify に渡す)
   perf/agent-host-perf      # 性能の記録と、まとめて見るスクリプト(sample・bench・report。/usr/local/bin に置く)
   migrate/                  # 環境を入れ替えるときの書き出し(agent-host-backup)と取り込み(agent-host-restore)
+  passwd/agent-host-passwd  # 利用者が RDP と Samba のパスワードを一緒に変える(/usr/local/bin に置く)
   first-login/              # 利用者ごと: first-login.sh(セッションを立てる前に、88 が利用者のバスで一度だけ。gsettings)、desktop-env.sh(セッションが立つたび。壁紙の色と Dock)
 tests/                      # just test(env.yaml の検査と stage.sh、利用者のホームへの書き込み、移行の書き出し、通知、性能の記録、一時ディレクトリ。root が要るものは Docker の中だけ)
 examples/

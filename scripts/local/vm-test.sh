@@ -25,7 +25,8 @@
 #   AGENT_HOST_VM_REUSE       1 なら入れなおさず、動いている VM で 2(検査)から行う(手で直したあとの確かめなおし。
 #                             無人で最後まで通ったことにはならない)
 #   AGENT_HOST_VM_SSH_PORT    VM の SSH を転送する手元のポート(2222)
-#   AGENT_HOST_VM_RDP_PORT_OFFSET  VM の RDP(3389〜3392)を転送する手元のポートのずれ(10000 で 13389〜13392)。
+#   AGENT_HOST_VM_RDP_PORT_OFFSET  VM の RDP(3389〜3392)と Samba(445)を転送する手元のポートのずれ
+#                             (10000 で 13389〜13392 と 10445)。
 #                             ほかの利用者と共有するホストでは、ポートを取り合わないよう人ごとに変える
 #   VBOXMANAGE                VBoxManage のパス(PATH に無ければ Windows の既定の場所)
 set -euo pipefail
@@ -41,6 +42,8 @@ timeout_min="${AGENT_HOST_VM_TIMEOUT:-120}"
 ssh_port="${AGENT_HOST_VM_SSH_PORT:-2222}"
 # 利用者の RDP のポート 3389〜3392 を、手元の PC の 13389〜13392 に転送する(verify-rdp はポートにずれを足す)
 rdp_ports=(3389 3390 3391 3392)
+# 手元へ転送するポート(RDP と、env.yaml の samba の 445。ずらし方は RDP と同じで、10000 なら 10445)
+fwd_ports=("${rdp_ports[@]}" 445)
 export AGENT_HOST_RDP_PORT_OFFSET="${AGENT_HOST_VM_RDP_PORT_OFFSET:-10000}"
 [ -f "$key" ] || { echo "$key がない(AGENT_HOST_VM_SSH_KEY で指定する)" >&2; exit 1; }
 
@@ -126,7 +129,7 @@ vbox_reinstall() {
         "$vbm" modifyvm "$name" --natpf1 delete "$rule"
     done < <("$vbm" showvminfo "$name" --machinereadable | sed -n 's/^Forwarding([0-9]*)="\(\(ssh\|rdp\)[^,]*\),.*/\1/p')
     "$vbm" modifyvm "$name" --natpf1 "ssh,tcp,127.0.0.1,$ssh_port,,22"
-    for p in "${rdp_ports[@]}"; do
+    for p in "${fwd_ports[@]}"; do
         "$vbm" modifyvm "$name" --natpf1 "rdp$p,tcp,127.0.0.1,$((p + AGENT_HOST_RDP_PORT_OFFSET)),,$p"
     done
     disk="$base/$name/$name-$(date +%Y%m%d-%H%M%S).vdi"
@@ -160,7 +163,7 @@ qemu_poweroff() {
 # 壊れてもよい。HDD のホストでは、入れなおしから構成の終わりまでが約 120 分から約 29 分になった(docs/notes.md。#66)
 qemu_start() {
     local fwd="" p
-    for p in "${rdp_ports[@]}"; do fwd+=",hostfwd=tcp:127.0.0.1:$((p + AGENT_HOST_RDP_PORT_OFFSET))-:$p"; done
+    for p in "${fwd_ports[@]}"; do fwd+=",hostfwd=tcp:127.0.0.1:$((p + AGENT_HOST_RDP_PORT_OFFSET))-:$p"; done
     local args=(
         -name "$name" -enable-kvm -machine q35 -cpu host -smp "$cpus" -m "$memory"
         -drive "if=pflash,format=raw,readonly=on,file=$ovmf_code"
@@ -189,7 +192,7 @@ esac
 # ports_free: 転送する手元のポートが空いているか(ほかの利用者の VM などと取り合わない)
 ports_free() {
     local p busy=""
-    for p in "$ssh_port" $(for q in "${rdp_ports[@]}"; do echo $((q + AGENT_HOST_RDP_PORT_OFFSET)); done); do
+    for p in "$ssh_port" $(for q in "${fwd_ports[@]}"; do echo $((q + AGENT_HOST_RDP_PORT_OFFSET)); done); do
         if timeout 2 bash -c "</dev/tcp/127.0.0.1/$p" 2>/dev/null; then busy+="$p "; fi
     done
     [ -z "$busy" ] && return 0

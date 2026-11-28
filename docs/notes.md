@@ -660,6 +660,28 @@ develop の f0007d9 を `just vm-test` で入れた QEMU/KVM の VM(CPU 2、メ�
 - 未確認: エージェントから答えが返るまで(実機か、CPU の多い VM で)、Claude Code がサブスクリプションのログインがあっても
   `ANTHROPIC_AUTH_TOKEN` を優先するか、remote、推論にかかる時間とメモリ
 
+### Samba でのファイルのやり取り(2026-11-28〜29、Docker の ubuntu:26.04 と vm-test の VM で確認、#76)
+
+- 発端: ファイルのやり取りは SFTP だけで、鍵の登録に管理者が要り、手元に WinSCP などを入れ、RDP の窓と行き来していた。選んだ理由と、選ばなかった案(RDP のクリップボード・ドライブのリダイレクト、LocalSend・Syncthing、`~/work` だけの共有)は #76
+- 決めたこと: env.yaml の `samba`(既定は false)で、45-samba.sh が Samba を入れる。共有は `[homes]`(`valid users = %S`、一覧に出さない)。SMB3 だけ・`server smb encrypt = required`・`disable netbios`・445 番だけ・印刷と guest なし・`usershare max shares = 0`・`map archive = no`。アカウントの方針は 5 回で 10 分止める。パスワードは、Samba のアカウントがまだないときだけ `rdp.initial_password` を入れ、本人が `agent-host-passwd` で RDP と一緒に変える。移行は、Samba の記録(passdb.tdb)を丸ごとではなく、利用者ごとの NT ハッシュ(`pdbedit -L -w` の 4 列目)を移し、`pdbedit -u <名前> --set-nt-hash` で入れる(取り込み先の env.yaml にいる人の分だけを取り込めるように)
+- Docker の ubuntu:26.04 の Samba 4.23.6 で確かめたこと(smbclient で 127.0.0.1 から):
+  - 本人のパスワードで自分のホームに入れる。ほかの利用者の共有は `NT_STATUS_ACCESS_DENIED`。`-m SMB2` は `NT_STATUS_NOT_SUPPORTED`。名前なしの一覧(`-L -N`)は `NT_STATUS_ACCESS_DENIED`
+  - 5 回間違えると、6 回目から正しいパスワードでも `NT_STATUS_ACCOUNT_LOCKED_OUT`(Account Flags に L)
+  - 利用者の権限の `smbpasswd -s`(今のパスワードと新しいパスワード 2 回を標準入力で渡す)で、本人が変えられる。変えたあと古いパスワードは `NT_STATUS_LOGON_FAILURE`。Samba の既定の `min password length`(5)より短いと断られる
+  - `smbpasswd -d` で止めると `NT_STATUS_LOGON_FAILURE`(Account Flags に D)。NT ハッシュを `--set-nt-hash` で入れなおすと、元のパスワードで入れる
+  - 置いたファイルは 644、ディレクトリは 755 で、日本語の名前もそのまま
+  - クライアントの `client smb encrypt = off` でも、`smbstatus` の接続は AES-128-GCM で暗号化されていた(サーバーが必須にすると、smbclient は合わせて暗号化する)。そのため「暗号化なしで断られる」は smbclient では作れず、`smbstatus -b` で接続が暗号化されていることを確かめる
+  - `testparm -s` は既定の値を出さないので、just verify は `testparm -s --parameter-name=<名前>` で 1 つずつ読む
+- vm-test の VM(QEMU、2 CPU・4GB、利用者 2 人、`samba: true`)で確かめたこと(2026-11-29。手元の Docker の smbclient から、QEMU の転送の 10445 番を通して。ufw の `lan_cidrs` を通る):
+  - vm-test は 9 項目すべて通った。just verify は 268 項目(Samba の 22 項目を含む)。インストールと構成は約 37 分
+  - Docker で確かめた上の項目(自分のホーム、ほかの利用者の共有、`SMB2_10` まで、名前なしの一覧、5 回でロック)は VM でも同じ結果。ロックは 10 分のあとに正しいパスワードで入れた
+  - つないでいる間の `smbstatus -b` は `SMB3_11`・`AES-128-GCM`、署名は `partial(AES-128-GMAC)`。置いたファイルの持ち主は本人で 644
+  - `agent-host-passwd` を本人の端末(`script` で tty を付けた)で回した。今のパスワードを間違えると Samba も RDP も変えずに終わる。正しく変えると、新しいパスワードは RDP(FreeRDP の認証)と Samba の両方で通り、古いパスワードはどちらでも通らない。RDP のデーモンは再起動のあと active
+  - そのあとの just update(約 2 分)でも、新しいパスワードはそのまま通る(仮のパスワードに戻らない)
+  - env.yaml から利用者を外して just update すると、その人は `NT_STATUS_ACCOUNT_DISABLED`。`samba: false` にすると smbd が止まり、ufw の 445 番の規則が消え、つなぐと時間切れになる。元の env.yaml に戻すと、外した人は有効に戻り、変えたパスワードもそのまま。どの段も just verify は全項目が通った
+  - 常駐の smbd(つないでいないとき)は RSS 約 28MB、smbd.service の MemoryCurrent は約 27MB
+- 未確認: Windows 11 のエクスプローラーからつなぐこと(資格情報の記憶、再起動のあと、数百 MB のファイル)、Windows の次の大きな版でネットワークの NTLM が既定で止まったとき(Microsoft の発表。ドメインのない Samba への Windows の認証は NTLMv2 なので、ポリシーで許さないとつなげなくなる見込み。Samba の側の対応は調べていない)、利用者が多く同時につないだときのメモリ
+
 ## 確認できていないこと
 
 実機でしか確かめられないもの、実際のアカウントやネットワークが要るものは、まだ確かめていない。
@@ -681,6 +703,7 @@ develop の f0007d9 を `just vm-test` で入れた QEMU/KVM の VM(CPU 2、メ�
 - このホストの Orca を Remote Orca Server として公開し、手元の Orca からつなぐことの残り(LAN の IP で 6768 を足してつながることは確かめた。2 人目以降でポートがずれるか、手元とホストで Orca の版が違うときにつながるか、Tailscale でつなぐこと)
 - Mermaid CLI: プロキシ・独自の CA の下での `npm install`、自動更新された Chrome と固定した puppeteer の版がずれたときの動作(#28)
 - vm-test: 関数に寄せた VirtualBox の版の回しなおし(#35)
+- Samba(env.yaml の samba): Windows 11 のエクスプローラーからつなぐこと、Windows の次の大きな版で NTLM が既定で止まったときにつなげるか(上の「Samba でのファイルのやり取り」)
 - ローカル LLM(env.yaml の llm): Claude Code・Codex・OpenCode から答えが返るまで(VM では要求が届くまでを確かめた)、内蔵 GPU(Vulkan)での推論、remote のサーバー(上の「ローカル LLM」)
 - 日本語入力の fcitx5: just update のときに gnome-shell が fcitx5 につなぐこと(新しく入れたときは、上の「RDP の画面での日本語入力とデスクトップの目視の確認」で確かめた)、Orca 以外の Xwayland のアプリでの入力、systemd-oomd がこの利用者の user@ を見なくなっていた理由(#36・#21。上の「半角/全角の押しっぱなしで gnome-shell が漏れて固まる」)
 - CCManager 4.4.9 を AVX のない CPU で使うこと。VirtualBox の VM(CPU に avx・avx2・fma が見えない)では、Bun で作った本体が SIGILL で落ち、起動のラッパーがそれを隠して何も出さずに 0 で終わるので、just verify の版の確認だけが落ちた(2026-11-01、#72)。AVX のない古い実機でも同じく使えないとみているが、実機では試していない

@@ -230,6 +230,42 @@ else
     for u in $AH_USERS; do check "$u が kvm に入っていない" not_in_kvm "$u"; done
 fi
 
+section "Samba(env.yaml の samba: $([ "${AH_SAMBA:-0}" = 1 ] && echo true || echo false))"
+# smb.conf の値(testparm で、既定の値も含めて読む)。<名前> [<共有>]
+smbparm() { testparm -s ${2:+--section-name="$2"} --parameter-name="$1" 2>/dev/null; }
+samba_has() { command -v pdbedit >/dev/null && pdbedit -L -u "$1" >/dev/null 2>&1; }
+samba_disabled() { pdbedit -v -u "$1" 2>/dev/null | grep -q '^Account Flags:.*\[[^]]*D'; }
+samba_enabled() { samba_has "$1" && ! samba_disabled "$1"; }
+samba_off() { ! samba_enabled "$1"; }
+samba_policy() { pdbedit -P "$1" 2>/dev/null | sed -n 's/.*value is: *//p'; }
+if [ "${AH_SAMBA:-0}" = 1 ]; then
+    check "smbd が動いている" systemctl is-active smbd.service
+    check "smbd が起動のときに立つ" systemctl is-enabled smbd.service
+    check "nmbd(NetBIOS)が動いていない" bash -c "! systemctl is-active --quiet nmbd.service"
+    eq "SMB3 だけ(server min protocol)" "$(smbparm 'server min protocol')" SMB3
+    eq "暗号化が必須(server smb encrypt)" "$(smbparm 'server smb encrypt')" required
+    eq "NetBIOS を使わない" "$(smbparm 'disable netbios')" Yes
+    eq "445 番だけで待ち受ける" "$(smbparm 'smb ports')" 445
+    eq "印刷を止めている" "$(smbparm 'load printers')" No
+    eq "guest に替えない(map to guest)" "$(smbparm 'map to guest')" Never
+    eq "名前なしでは何も見せない(restrict anonymous)" "$(smbparm 'restrict anonymous')" 2
+    eq "利用者が共有を足せない(usershare max shares)" "$(smbparm 'usershare max shares')" 0
+    eq "ホームの共有は本人だけ(valid users)" "$(smbparm 'valid users' homes)" "%S"
+    eq "ホームの共有を一覧に出さない" "$(smbparm browseable homes)" No
+    eq "ホームの共有は guest なし" "$(smbparm 'guest ok' homes)" No
+    eq "共有の外を指すリンクをたどらない(wide links)" "$(smbparm 'wide links' homes)" No
+    eq "Windows から置いたファイルに実行権を付けない(map archive)" "$(smbparm 'map archive' homes)" No
+    eq "5 回続けて間違えたら止める" "$(samba_policy 'bad lockout attempt')" 5
+    eq "止めるのは 10 分" "$(samba_policy 'lockout duration')" 10
+    check "445 番を待ち受けている" timeout 3 bash -c "</dev/tcp/127.0.0.1/445"
+    check "ufw で 445 を lan_cidrs に開けている" bash -c "ufw status | grep -E '^445/tcp ' | grep -q 'agent-host-samba'"
+    for u in $AH_USERS; do check "$u の Samba のアカウントがあって有効" samba_enabled "$u"; done
+else
+    check "smbd が動いていない" bash -c "! systemctl is-active --quiet smbd.service"
+    check "ufw で 445 を開けていない" bash -c "! ufw status | grep -qE '^445/tcp '"
+fi
+check "パスワードを変える agent-host-passwd がある" test -x /usr/local/bin/agent-host-passwd
+
 section "ローカル LLM(env.yaml の llm: ${AH_LLM_MODE:-none})"
 ollama_unit=agent-host-ollama.service
 case "${AH_LLM_MODE:-none}" in
@@ -608,6 +644,7 @@ if [ -n "$removed" ]; then
         check "$u の rootless Docker が動いていない" bash -c "! pgrep -u $u -x 'dockerd|rootlesskit|containerd' >/dev/null"
         check "$u の RDP のポートを ufw で開けていない" bash -c "! ufw status | grep -q 'agent-host-rdp:$u'"
         check "$u が kvm に入っていない" not_in_kvm "$u"
+        check "$u の Samba のアカウントがないか、止まっている" samba_off "$u"
     done
 fi
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# SSH を鍵認証のみにし、利用者は SFTP 専用にする。ufw で SSH(22)・RDP(利用者ごとのポート)・開発用のポートを LAN だけに許可する。
+# SSH を鍵認証のみにし、利用者は SFTP 専用にする。ufw で SSH(22)・RDP(利用者ごとのポート)・開発用のポート・
+# Samba(445。env.yaml の samba を選んだ台だけ)を LAN だけに許可する。
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(dirname "$0")/../lib/common.sh"
@@ -57,6 +58,10 @@ for cidr in $AH_LAN_CIDRS; do
     for entry in "${rdp_ports[@]}"; do
         ufw allow from "$cidr" to any port "${entry#*:}" proto tcp comment "agent-host-rdp:${entry%%:*}"
     done
+    # Samba(45-samba.sh)。選ばなくなったら下で消す
+    if [ "${AH_SAMBA:-0}" = 1 ]; then
+        ufw allow from "$cidr" to any port 445 proto tcp comment agent-host-samba
+    fi
     for port in ${AH_DEV_PORTS:-}; do
         ufw allow from "$cidr" to any port "$port" proto tcp
     done
@@ -65,14 +70,16 @@ for cidr in $AH_LAN_CIDRS; do
         ufw allow from "$cidr" to any port 2425 proto udp
     fi
 done
-# 外した利用者のポートと、0.2 までの 3389(コメントなし)のうち今は使わないものを消す
+# 外した利用者のポートと、0.2 までの 3389(コメントなし)のうち今は使わないもの、samba を選ばなくなった台の 445 番を消す
 want_rules="$(printf '%s\n' "${rdp_ports[@]}")"
 ufw status numbered | tac | while read -r line; do
     num="$(sed -n 's/^\[ *\([0-9]*\)\].*/\1/p' <<<"$line")"
     [ -n "$num" ] || continue
     owner="$(sed -n 's/.*# agent-host-rdp:\([a-z0-9-]*\).*/\1/p' <<<"$line")"
     port="$(awk '{print $1}' <<<"${line#*] }" | cut -d/ -f1)"
-    if [ -n "$owner" ]; then
+    if [[ "$line" == *"# agent-host-samba"* ]]; then
+        [ "${AH_SAMBA:-0}" = 1 ] && continue
+    elif [ -n "$owner" ]; then
         grep -qx "$owner:$port" <<<"$want_rules" && continue
     elif [ "$port" = 3389 ] && ! grep -q ':3389$' <<<"$want_rules"; then
         :
@@ -80,7 +87,9 @@ ufw status numbered | tac | while read -r line; do
         continue
     fi
     ufw --force delete "$num" >/dev/null
-    log "使わなくなった RDP のポートの規則を消した: ${line#*] }"
+    log "使わなくなったポートの規則を消した: ${line#*] }"
 done
 ufw --force enable
-log "ufw で 22・RDP(${rdp_ports[*]})${AH_DEV_PORTS:+・$AH_DEV_PORTS} を $AH_LAN_CIDRS だけに許可した"
+samba_port=""
+[ "${AH_SAMBA:-0}" = 1 ] && samba_port="・Samba(445)"
+log "ufw で 22・RDP(${rdp_ports[*]})${AH_DEV_PORTS:+・$AH_DEV_PORTS}$samba_port を $AH_LAN_CIDRS だけに許可した"
