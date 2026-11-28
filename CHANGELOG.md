@@ -56,9 +56,12 @@
 - 手順書の PDF で、本文の余白や枠の外へはみ出していたところを直した(全体の構成と起動の流れの図、コマンドの枠の長い行、「0.2 から上げるとき」の段落、表の見出しの行の地の色)
 
 ### 確認した環境
-- エージェントのホストの QEMU/KVM の VM(CPU 2、メモリ 4GB、利用者 2 人の env)で `just vm-test`(ae54f66)の 9 項目がすべて通った。入れなおしから 2 人の RDP が待ち受けるまで人手なし、`just verify`(210 項目)・`just verify-rdp`(2 人)、電源を切ったあとの戻り、1 人目の gnome-shell を落としてその人だけ戻り 2 人目が続くこと
+- エージェントのホスト(HDD)の QEMU/KVM の VM(CPU 2、メモリ 4GB、利用者 2 人、`samba: true` の env)で、release/0.4.0 の `just vm-test`(ba36872)の 9 項目がすべて通った。入れなおしから 2 人の RDP が待ち受けるまで人手なし、`just verify`(268 項目)・`just verify-rdp`(2 人)、電源を切ったあとの戻り、1 人目の gnome-shell を落としてその人だけ戻り 2 人目が続くこと。全体で約 51 分、入れなおしから構成の終わりまで約 37 分(#66)
+- 同じ VM で、利用者どうしがホームを読めないこと(`ls` が Permission denied)と、本人が `agent-host-passwd` でパスワードを変えると、新しいパスワードで RDP(FreeRDP の認証)と Samba の両方に入れ、古いパスワードではどちらも入れないこと
+- Samba(#76)は、feature ブランチの VM で、手元の smbclient から確かめた。本人のホームだけに入れること、SMB3 と暗号化(AES-128-GCM)、5 回の間違いでロックされ 10 分で戻ること、just update のあとも変えたパスワードのままであること、利用者を外す・`samba: false`・戻すの切り替え(詳しくは docs/notes.md)
+- `just release-check`。Linux の手元では root の試験が飛ぶので(#69)、Docker の中で root として 92 件をすべて流して通った(#51・#52 の移行の試験と、Samba のパスワードの移行の試験を含む)
 - 同じ VM の利用者 2 人で、`mmdc` の SVG・PNG・PDF(PNG の日本語は目視で文字化けなし)と、`git flow` の init・feature start・finish。2 回目の just update で Mermaid CLI を入れなおさないこと
-- 未確認: 関数に寄せた vm-test の VirtualBox の版、PDF の日本語の目視
+- 未確認: 関数に寄せた vm-test の VirtualBox の版、PDF の日本語の目視、実機での性能の記録(#63。反映は管理者の作業)、Windows のエクスプローラーから Samba につなぐこと
 
 ### 文書
 - Windows のリモート デスクトップ接続(mstsc)で、手元の Windows Hello の PIN や指紋を求められたときの対処(「その他」→「別のアカウントを使用する」)と、「このアカウントを記憶する」で保存されないときに `cmdkey` で保存する方法を、手順書に書いた
