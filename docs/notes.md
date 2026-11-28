@@ -517,7 +517,8 @@ Zenn の記事(#1 を題材にしたもの)の推敲で、事実の照合を頼�
 - 2026-10-28、hotfix/0.3.2 で、Windows の VirtualBox の VM(メモリ 4GB、2 人の env)で `just vm-test` を流した。入れなおしから RDP の待ち受けまでと電源を切ったあとの戻りは人手なしで通ったが、sudo のパスワードを入れ違えて verify とセッションを落とす試験が動かなかった。同じ VM で `AGENT_HOST_VM_REUSE=1` でやりなおし、すべて通った(verify 213 項目、2 回とも)。gnome-shell のメモリの上限は 1167MB(4GB の 30%)で効いていた。verify で、新しく入れたときに利用者ごとの agent-host-fcitx5.service が動き、ibus-daemon が動いていないこと、入力ソースと fcitx5・Mozc の設定を確かめた
 - 同じ VM に RDP で入って打つと、押していない文字が重複して入った。gnome-shell は漏れておらず(1 分で 819MB から 791MB。ピーク 941MB で上限に当たっていない。`memory.events` の max・oom は 0。PSS 584MB のうち anon 356MB、shmem 196MB)、起動しなおしもなかった。VM は CPU 1 つで load average が 2〜3 あり、「離した」が遅れて mutter がリピートを足したと見ているが、VM の中で遅れを測ってはいない(推測)。同じときの実機(CPU 6 つ、load average 0.5)では、gnome-shell の止まりは 60 秒で最大 31ms(784 回のうち 200ms を超えたのは 0)で、利用者も重複は起きていないと確かめた。入力の確かめは実機を基準にする
 - Xwayland のアプリの入力: `XMODIFIERS=@im=ibus` は gnome-session が自分で入れている(`/usr/bin/gnome-session` に文字列がある)。ibus のパッケージの `/etc/xdg/Xwayland-session.d/10-ibus-x11` が Xwayland が立つたびに ibus-x11 を起動し、fcitx5 は「Failed to open xim, retrying」を出す。0.3.2 より後に ibus のパッケージを消した(下の「つないでいないセッションで Orca と gnome-shell が CPU を使い続ける」)
-- 未確認: 新しく入れたときに gnome-shell が fcitx5 につなぐこと(RDP の画面での入力)、just update で動いているセッションがその場で fcitx5 に替わること、gsd-keyboard が IBus の mozc-jp を足さないこと(ibus-mozc を消したあと)、上流(mutter・gnome-remote-desktop・gnome-shell)への報告
+- 未確認: just update で動いているセッションがその場で fcitx5 に替わること、gsd-keyboard が IBus の mozc-jp を足さないこと(ibus-mozc を消したあと)。新しく入れたときに gnome-shell が fcitx5 につなぐこと(RDP の画面での入力)は、下の「RDP の画面での日本語入力とデスクトップの目視の確認」で確かめた
+- 上流(mutter・gnome-remote-desktop・gnome-shell)には報告していない(2026-11-29 の時点。上流の状態と理由は #80)
 
 ### システムの資源を減らす(2026-10-28〜11-03、VirtualBox と QEMU/KVM で確認、#44)
 
