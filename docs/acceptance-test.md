@@ -69,6 +69,8 @@ sudo ss -tlnp | grep gnome-remote
 | 確認画面を出さない | `grep ^enabled /etc/default/apport; sudo ls /home/<名前>/.config/autostart` | enabled=0。autostart に update-notifier.desktop(Hidden=true) |
 | Docker(rootless) | `sudo -u <名前> XDG_RUNTIME_DIR=/run/user/$(id -u <名前>) docker info --format '{{.SecurityOptions}}'` と、RDP の端末で `docker run --rm hello-world`。`cat /etc/subuid /etc/subgid` | `rootless` を含む。hello-world が動く(just verify も利用者ごとに動かす。取得できなければ未検証)。`systemctl is-active docker` は inactive。subuid・subgid は利用者ごとに 65536 個以上で、範囲が重ならない |
 | SFTP(利用者) | 鍵を登録した人が `sftp <名前>@<ホスト>` と `ssh <名前>@<ホスト>` | SFTP は入れる。ssh のシェルは「This service allows sftp connections only.」で入れない |
+| Samba(env.yaml の samba を選んだときだけ) | 手元の Windows のエクスプローラーで `\\<ホスト>\<名前>` をネットワーク ドライブにつなぐ(資格情報を記憶する)。日本語の名前のフォルダーとファイル、数百 MB のファイルを置いて持ち帰る。手元を再起動して開きなおす。ホストで `sudo smbstatus -b`。ほかの人の `\\<ホスト>\<相手>` を開く。LAN の外から 445 番につなぐ | 自分のホームが開け、置いたものが持ち帰れる。再起動のあともそのまま開ける。置いたファイルに実行権が付かない(`git status` に mode の変更が出ない)。`smbstatus` の接続は SMB3 で暗号化されている。相手の共有は開けない。LAN の外からは届かない |
+| パスワードの変更(agent-host-passwd) | RDP の端末で `agent-host-passwd` | 新しいパスワードで RDP(`just verify-rdp <ホスト> --ask <名前>`)と、samba を選んだ台では Samba の両方に入れ、古いパスワードではどちらにも入れない。`just update` のあとも戻らない |
 | 開発用のポート | 手元の PC から `<ホスト>:<dev_ports のポート>` | 開発サーバーが見える(lan_cidrs の中からだけ) |
 | エディター | `code --version; nvim --version; zed --version`(選んだものだけ) | 入っている。VS Code は `apt-mark showhold` に code |
 | VS Code の拡張機能と日本語 | RDP の端末で `code --list-extensions --show-versions`。VS Code を開く | 72-editors.sh の VSCODE_EXTENSIONS(と clouds・vscode_extensions の分)が並ぶ。メニューが日本語(「ファイル」「編集」) |
