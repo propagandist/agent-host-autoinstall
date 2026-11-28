@@ -220,13 +220,46 @@ section "VM(env.yaml の vm: $([ "${AH_VM:-0}" = 1 ] && echo true || echo false)
 in_kvm() { id -nG "$1" 2>/dev/null | tr ' ' '\n' | grep -qx kvm; }
 not_in_kvm() { ! in_kvm "$1"; }
 if [ "${AH_VM:-0}" = 1 ]; then
-    for pkg in qemu-system-x86 qemu-utils ovmf-generic util-linux-extra; do check "$pkg が入っている" installed "$pkg"; done
+    for pkg in qemu-system-x86 qemu-utils ovmf-generic util-linux-extra swtpm; do check "$pkg が入っている" installed "$pkg"; done
     check "UEFI のファームウェア(OVMF_CODE_4M.fd・OVMF_VARS_4M.fd)がある" \
         test -f /usr/share/OVMF/OVMF_CODE_4M.fd -a -f /usr/share/OVMF/OVMF_VARS_4M.fd
+    check "Secure Boot の UEFI のファームウェア(OVMF_CODE_4M.secboot.fd・OVMF_VARS_4M.ms.fd)がある" \
+        test -f /usr/share/OVMF/OVMF_CODE_4M.secboot.fd -a -f /usr/share/OVMF/OVMF_VARS_4M.ms.fd
     for u in $AH_USERS; do check "$u が kvm に入っている" in_kvm "$u"; done
 else
     for u in $AH_USERS; do check "$u が kvm に入っていない" not_in_kvm "$u"; done
 fi
+
+section "ローカル LLM(env.yaml の llm: ${AH_LLM_MODE:-none})"
+ollama_unit=agent-host-ollama.service
+case "${AH_LLM_MODE:-none}" in
+none)
+    eq "Ollama が動いていない" "$(systemctl is-active "$ollama_unit" 2>/dev/null || true)" inactive
+    check "claude-local を置いていない" test ! -e /usr/local/bin/claude-local
+    ;;
+local | remote)
+    if [ "$AH_LLM_MODE" = local ]; then
+        check "Ollama が動いている" systemctl is-active "$ollama_unit"
+        check "Ollama が起動のときに立つ" systemctl is-enabled "$ollama_unit"
+        cmd_ver "Ollama" "$(pin OLLAMA_VERSION)" env HOME="${HOME:-/root}" ollama --version
+        check "Ollama は 127.0.0.1:11434 だけで待ち受ける" bash -c "ss -tlnH | awk '{print \$4}' | grep -qx '127.0.0.1:11434' && ! ss -tlnH | awk '{print \$4}' | grep -qE '^(0\\.0\\.0\\.0|\\*|\\[::\\]):11434\$'"
+        eq "文脈の長さが env.yaml と同じ" "$(sed -n 's/^OLLAMA_CONTEXT_LENGTH=//p' /etc/agent-host/ollama.env 2>/dev/null)" "${AH_LLM_CONTEXT_LENGTH:-}"
+        have_models="$(HOME="${HOME:-/root}" OLLAMA_HOST=127.0.0.1:11434 ollama list 2>/dev/null | awk 'NR > 1 {print $1}')"
+        for m in $AH_LLM_MODELS; do
+            # タグを書かなければ :latest として入る
+            [[ "$m" == *:* ]] && want="$m" || want="$m:latest"
+            check "モデル $m がある" grep -qx -- "$want" <<<"$have_models"
+        done
+    else
+        eq "このホストの Ollama は動いていない(remote)" "$(systemctl is-active "$ollama_unit" 2>/dev/null || true)" inactive
+    fi
+    llm_auth=()
+    [ -z "${AH_LLM_API_KEY:-}" ] || llm_auth=(-H "Authorization: Bearer $AH_LLM_API_KEY")
+    check "LLM のサーバー($AH_LLM_URL)が応える" curl -fsS --noproxy 127.0.0.1 -m 10 "${llm_auth[@]}" "$AH_LLM_URL/api/version"
+    check "claude-local がある" test -x /usr/local/bin/claude-local
+    eq "接続先は root と利用者だけが読める" "$(stat -c '%a %U:%G' /etc/agent-host/llm.env 2>/dev/null)" "640 root:$AH_USERS_GROUP"
+    ;;
+esac
 
 section "Docker(rootless)"
 for pkg in docker-ce docker-ce-cli docker-ce-rootless-extras; do pkg_pinned "$pkg" "$(pin DOCKER_VERSION)"; done
@@ -347,6 +380,23 @@ check "通知のスクリプト" test -x /usr/local/bin/agent-notify
 eq "通知の設定は root と利用者だけが読める" "$(stat -c '%a %U:%G' /etc/agent-host/notify.env 2>/dev/null)" "640 root:$AH_USERS_GROUP"
 check "ディスクの残りの監視のタイマー" systemctl is-active agent-host-diskcheck.timer
 check "移行のスクリプト" test -x /usr/local/sbin/agent-host-backup
+
+section "性能の記録"
+check "sysstat の記録のタイマー" systemctl is-active sysstat-collect.timer
+eq "sar の記録を残す日数" "$(sed -n 's/^HISTORY=//p' /etc/sysstat/sysstat 2>/dev/null)" 28
+check "負荷の記録のスクリプト" test -x /usr/local/bin/agent-host-perf
+check "負荷の記録のタイマー" systemctl is-active agent-host-perf-sample.timer
+check "速さの測定のタイマー" systemctl is-active agent-host-perf-bench.timer
+check "fio と sysbench" bash -c 'command -v fio && command -v sysbench'
+eq "記録の場所は利用者も読める" "$(stat -c '%a' /var/lib/agent-host/perf 2>/dev/null)" 755
+# 起動の直後は、まだタイマーが動いていないことがある
+if [ "$(cut -d. -f1 /proc/uptime)" -lt 900 ]; then
+    ok "直近の記録(起動から 15 分たっていないので見ない)"
+else
+    check "直近の sar の記録(15 分以内)" bash -c "find /var/log/sysstat -name 'sa[0-9][0-9]' -mmin -15 | grep -q ."
+    check "直近の負荷の記録(15 分以内)" bash -c "find /var/lib/agent-host/perf -name 'samples-*.jsonl' -mmin -15 | grep -q ."
+fi
+check "負荷の記録を読める(agent-host-perf report)" /usr/local/bin/agent-host-perf report --json
 eq "root の containerd は止めている" "$(systemctl is-enabled containerd.service 2>/dev/null || true)" masked
 if [ -f /etc/default/apport ]; then
     check "apport(クラッシュの報告)が無効" grep -q '^enabled=0' /etc/default/apport
@@ -523,6 +573,21 @@ user_checks() {
         check "${notes#"$AGENT_HOME"/} がある" grep -q 'agent-host-autoinstall' "$notes"
     done
     check "Claude Code の通知の hook" grep -q 'agent-notify --claude' "$AGENT_HOME/.claude/settings.json"
+
+    # ローカル LLM(64-llm.sh)
+    local oc_conf="$AGENT_HOME/.config/opencode/opencode.json"
+    if [ "${AH_LLM_MODE:-none}" != none ]; then
+        check "Codex の LLM の接続先(config.toml の model_providers)" grep -qF "base_url = \"$AH_LLM_URL/v1\"" "$AGENT_HOME/.codex/config.toml"
+        check "Codex の profile(local.config.toml。codex --profile local)" grep -qx 'model_provider = "agent-host-llm"' "$AGENT_HOME/.codex/local.config.toml"
+        # Codex 0.134.0 からは、config.toml に [profiles.local] があると --profile local がエラーになる
+        check "Codex の config.toml に古い形の [profiles.local] がない" bash -c "! grep -q '^[[:space:]]*\[profiles\.local\]' '$AGENT_HOME/.codex/config.toml'"
+        if selected "${AH_AGENTS:-}" opencode; then
+            check "OpenCode の LLM の設定(agent-host-llm)" grep -qF "\"baseURL\": \"$AH_LLM_URL/v1\"" "$oc_conf"
+        fi
+    else
+        check "Codex に LLM の設定がない" bash -c "! grep -qF '[model_providers.agent-host-llm]' '$AGENT_HOME/.codex/config.toml' && ! grep -qs 'agent-host-autoinstall(64-llm.sh)' '$AGENT_HOME/.codex/local.config.toml'"
+        check "OpenCode に LLM の設定がない" bash -c "! grep -qF '\"agent-host-llm\"' '$oc_conf' 2>/dev/null"
+    fi
 }
 for u in $AH_USERS; do
     user_checks "$u"

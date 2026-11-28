@@ -12,9 +12,13 @@
 
 ### env.yaml の変更
 - `vm` を足した(true か false)。書かなければ今までどおり(false)
+- `llm` を足した(mode・url・api_key・models・default_model・context_length)。書かなければ今までどおり(使わない)。構成リポジトリでは `.sops.yaml` の `encrypted_regex` と `with-env.sh` に `api_key` を足す
 
 ### 追加
+- env.yaml の `llm` でローカル LLM を使えるようにした(64-llm.sh)。`local` はこのホストで Ollama 0.40.13 を動かし(127.0.0.1:11434 だけ。クラウドの機能は止め、メモリの上限は半分)、`llm.models` を取得する。`remote` は LAN の Ollama のサーバーにつなぐ設定だけを置く。エージェントの既定は変えず、Claude Code は `claude-local`、Codex は `codex --profile local`、OpenCode はモデル `agent-host-llm/<名前>` で使う。`just verify` も見る
+- 実機の性能を定期的に記録する。負荷の履歴は sysstat(28 日残す)と、sar にない値(AMD の GPU、利用者ごとの cgroup、gnome-shell のメモリ)を 5 分ごとに記録するタイマー。速さの測定は、毎晩 04:30 ごろに、直近の成功から 7 日以上経っていて空いているときだけ、sysbench と fio で CPU・メモリ・ディスクを測る。`just perf <ホスト>` でまとめて見て、`just perf-bench <ホスト>` で今すぐ測る。BIOS・メモリの速度・ディスクなどの条件も記録し、変わった回を区切って比べる。構成リポジトリのひな形に `just perf-save` を足した。sysstat、fio、sysbench、dmidecode を入れる(#63・#60)
 - env.yaml の `vm` を `true` にすると、QEMU/KVM と UEFI のファームウェアを入れ、利用者全員を kvm に入れる(66-vm.sh)。エージェントがそのホストで `just vm-test` を回せる。`false` に戻すと kvm から外す。`just verify` も見る(#35)
+- `just win-vm`: Windows 11 の VM(QEMU/KVM)を立て、エージェントが ssh(PowerShell)と画面の撮影・キーの送信(QMP)で、手元の PC が Windows のときに当たること(リモート デスクトップ接続でホストにつなぐ、Git Bash で just)を確かめられる。評価版の ISO(日本語の Enterprise、90 日)を取り、autounattend.xml で無人で入れて OpenSSH サーバーまでそろえる。Secure Boot と TPM 2.0(swtpm)を付け、Windows 11 の要件は外さない。env.yaml の `vm` で swtpm も入れる(66-vm.sh)。`just verify` は swtpm と Secure Boot の UEFI のファームウェアも見る
 - `just vm-test` が QEMU/KVM でも動く。VBoxManage があれば VirtualBox、なくて QEMU と `/dev/kvm` があれば QEMU を選ぶ(`AGENT_HOST_VM_BACKEND` で決められる)。kvm のグループが今のセッションに効いていなければ `sg kvm` で実行しなおす(26.04 では `sg` が util-linux-extra にあるので、66-vm.sh で入れる)。転送のポートを `AGENT_HOST_VM_SSH_PORT`・`AGENT_HOST_VM_RDP_PORT_OFFSET` で変えられ、使われていれば入れなおす前に止まる(#35)
 - Mermaid CLI(`mmdc`)12.0.0 を既定で入れる。エージェントが Mermaid の図を SVG・PNG・PDF に描き出せる。peer の puppeteer も 25.16.0 に固定して `/opt/mermaid-cli-<版>` に入れ、ブラウザは Google Chrome を使う(chrome-headless-shell は取らない)(#28)
 - git-flow(AVH 版、Ubuntu の apt)を既定で入れる。エージェントが `git flow feature start` / `finish` で GitFlow のブランチ運用を行える(#33)
@@ -30,6 +34,9 @@
 - 使わない常駐と定期の処理を止めた(#44): gnome-settings-daemon の 10 個(アクセシビリティ、色、時刻、ディスクの警告、機内モード、スクリーンセーバーの口、共有、音、USB の保護、ペンタブレット)、Ubuntu が既定で有効にする拡張機能の 5 つ(デスクトップのアイコン、タイル配置、snap の権限の確認と検索、ウェブ検索。入っているホストでは一度だけ止め、本人が有効にしなおせばそれに従う)、appstream と packagekit(消す)、Ubuntu Pro の APT News と ESM の取得。journald の記録は 1GB まで、Chrome は窓を閉じたら後ろに残さない。デスクトップのアイコンは出なくなる
 
 ### 修正
+- 移行で `~/.config/orca/orcad.lock` が一緒に移り、取り込んだあと Orca が「another machine」のダイアログで起動しなかった。書き出しで `orcad.lock` と `Singleton*`(同じ種類の印で、機械の名前が入る)を除き、取り込みでも、すでにある書庫から展開しない。これまでの手での削除は要らない(#52)
+- `just restore` が、メモリの半分より大きい書き出しを取り込めなかった(`No space left on device`)。取り込みは書き出しを丸ごと置いてから展開するが、置き場所が tmpfs の `/tmp` だった。ディスクの上の `/var/tmp` に置く。手順書に、取り込むホストのディスクには書き出しの大きさに加えて展開する分の空きが要ることを書いた(#51)
+- HDD のホストで `just vm-test` が上限の 120 分を超えた。QEMU のディスクを `cache=unsafe` にし(使い捨ての VM なので、ゲストの fsync をホストのディスクまで届けない)、入れなおしから構成の終わりまでが約 29 分になった(#66)
 - Linux の手元で `just verify-rdp` が試験用の VM につながらなかった(Docker の中の FreeRDP が `host.docker.internal` を引けない)。手元が Linux なら Docker を `--network host` で動かす。`vm-test.sh` に実行の権限がなく Linux の just から動かなかったので付けた(#35)
 - 一度も RDP でつないでいない利用者のセッションで、Orca(Wayland)と gnome-shell が CPU を使い続けていた(VM で 2 つあわせて CPU 1 つ分)。Orca を X11(Xwayland)で起動し、日本語入力は fcitx5 の GTK のモジュールで受ける(#50)
 - fcitx5 に替えたあとも ibus のパッケージが残り、X11 のアプリの入力の指定が `XMODIFIERS=@im=ibus` のままで、ibus-x11 が利用者ごとに起動していた。ibus のパッケージを消す(#42)
@@ -42,7 +49,7 @@
 - 手順書の PDF で、本文の余白や枠の外へはみ出していたところを直した(全体の構成と起動の流れの図、コマンドの枠の長い行、「0.2 から上げるとき」の段落、表の見出しの行の地の色)
 
 ### 確認した環境
-- エージェントのホスト(core)の QEMU/KVM の VM(CPU 2、メモリ 4GB、利用者 2 人の env)で `just vm-test`(ae54f66)の 9 項目がすべて通った。入れなおしから 2 人の RDP が待ち受けるまで人手なし、`just verify`(210 項目)・`just verify-rdp`(2 人)、電源を切ったあとの戻り、1 人目の gnome-shell を落としてその人だけ戻り 2 人目が続くこと
+- エージェントのホストの QEMU/KVM の VM(CPU 2、メモリ 4GB、利用者 2 人の env)で `just vm-test`(ae54f66)の 9 項目がすべて通った。入れなおしから 2 人の RDP が待ち受けるまで人手なし、`just verify`(210 項目)・`just verify-rdp`(2 人)、電源を切ったあとの戻り、1 人目の gnome-shell を落としてその人だけ戻り 2 人目が続くこと
 - 同じ VM の利用者 2 人で、`mmdc` の SVG・PNG・PDF(PNG の日本語は目視で文字化けなし)と、`git flow` の init・feature start・finish。2 回目の just update で Mermaid CLI を入れなおさないこと
 - 未確認: 関数に寄せた vm-test の VirtualBox の版、PDF の日本語の目視
 

@@ -14,7 +14,7 @@ AGENTS.md                   # ほかのエージェント向けに CLAUDE.md を
 LICENSE                     # Apache License 2.0(標準の全文のまま。書き足さない)
 NOTICE                      # 著作権者の表示(手順書の PDF の発行者もここから入れる)
 icon.png                    # Orca がプロジェクトを登録するときに拾うアイコン(256×256 の PNG。元は docs/icon.svg)
-justfile                    # 手元の PC での作業(ISO の作成、検査、ホストの状態・資源の使い方・更新・移行、手順書の PDF とはみ出しの検査、リリース前の確認)。just で一覧
+justfile                    # 手元の PC での作業(ISO の作成、検査、ホストの状態・資源の使い方・更新・移行、性能の記録、手順書の PDF とはみ出しの検査、リリース前の確認)。just で一覧
 CHANGELOG.md                # 変更の記録(版ごと)
 .github/workflows/release.yml # タグの push で手順書の PDF を作り GitHub Release に付ける
 autoinstall/
@@ -25,12 +25,12 @@ build/                      # 手元の作業の出力(ISO、一時ファイル 
 scripts/
   build-usb.sh              # env.yaml を埋め込んだ autoinstall.yaml とスクリプトを入れた ISO を作る
   stage.sh                  # env.yaml から設定を作り /opt/agent-host に置くものをそろえる(build-usb.sh と just update が使う)
-  local/                    # just から呼ぶ手元用のスクリプト(in-ubuntu.sh: Linux の道具を Docker で、iso.sh: env.yaml の検査と ISO、host.sh: ホストの操作、envs.sh: 実行ごとの build/.run.XXXXXX に env.yaml を写す・BUILD-INFO、build-guide.sh: 手順書の PDF、guide-check.sh・guide-check.py: 手順書の PDF のはみ出しの検査、gen-cover.py: 表紙の絵を Gemini で作る、rdp-auth.sh: RDP の認証の確認、vm-test.sh: VM(VirtualBox か QEMU/KVM)での通しの試験)
+  local/                    # just から呼ぶ手元用のスクリプト(in-ubuntu.sh: Linux の道具を Docker で、iso.sh: env.yaml の検査と ISO、host.sh: ホストの操作、envs.sh: 実行ごとの build/.run.XXXXXX に env.yaml を写す・BUILD-INFO、build-guide.sh: 手順書の PDF、guide-check.sh・guide-check.py: 手順書の PDF のはみ出しの検査、gen-cover.py: 表紙の絵を Gemini で作る、rdp-auth.sh: RDP の認証の確認、vm-test.sh: VM(VirtualBox か QEMU/KVM)での通しの試験、win-vm.sh・win-vm/・qmp.py: Windows 11 の VM(QEMU/KVM)を立てて操作する)
   render-autoinstall.py     # stage.sh から呼ぶ。env.yaml を重ねて検査し(知らないキーはエラー)、autoinstall.yaml と env.sh を生成
   setup-provision.sh        # late-commands から呼ぶ。初回起動時の構成サービスを有効にするだけ
   provision.sh              # 構成サービスから呼ぶ。post-install/ を番号順に実行(手で再実行してよい)
   verify.sh                 # ホストが仕様どおりかを読むだけで確かめる(just verify。/opt/agent-host にも置く)
-  systemd/                  # agent-host-provision.service
+  systemd/                  # agent-host-provision.service、agent-host-ollama.service(ローカル LLM。64-llm.sh が置く)
   lib/common.sh             # post-install の共通関数
   post-install/             # 初回起動時に root で実行するスクリプト(番号順)
     05-proxy-ca.sh          # HTTP プロキシと独自の CA 証明書
@@ -45,14 +45,16 @@ scripts/
     60-devtools.sh
     62-agents.sh            # env.yaml の agents で選んだ追加のエージェント
     63-clouds.sh            # env.yaml の clouds で選んだクラウドの CLI(AWS・Google Cloud・Azure)
+    64-llm.sh               # env.yaml の llm で、ローカル LLM(このホストの Ollama か LAN のサーバー)を Claude Code・Codex・OpenCode から使えるようにする
     65-docker.sh            # Docker(固定・hold)と利用者ごとの rootless Docker
-    66-vm.sh                # env.yaml の vm を選んだら QEMU/KVM と UEFI のファームウェアを入れ、利用者を kvm に入れる(vm-test のため)
+    66-vm.sh                # env.yaml の vm を選んだら QEMU/KVM と UEFI のファームウェア、swtpm を入れ、利用者を kvm に入れる(vm-test と win-vm のため)
     70-orca.sh
     72-editors.sh           # env.yaml の editors で選んだエディター
     75-chrome.sh            # Google Chrome を入れ、利用者の既定のブラウザにする
     76-desktop.sh           # 日本語入力(fcitx5 と Mozc。IBus は止める)、Xfce Terminal、Atril(PDF)、Clipboard Indicator、Chrome のポリシー、壁紙の色、ブックマーク
     mozc-keymap.tsv         # Mozc のキーの割り当て(MS-IME から半角/全角を外したもの)。mozc-config.py で config1.db にする(76 が使う)
     80-agent-session.sh     # 利用者ごとのキーリング、フォルダー名、git、プロキシ、mise、エージェントへの説明
+    83-perf.sh              # 性能の記録(sysstat、負荷の値のタイマー、週 1 回の速さの測定)
     84-notify.sh            # 通知(Slack、IP Messenger)とディスクの残りの監視
     85-ups.sh               # env.yaml の ups で選んだ UPS を NUT で見る(バッテリーが少ないと終了、出力を止めて復電で起動、通知)
     86-migrate.sh           # 移行用のスクリプトを /usr/local/sbin に置く
@@ -60,9 +62,10 @@ scripts/
   notify/agent-notify       # 通知を送るスクリプト(/usr/local/bin に置く)
   notify/agent-host-diskcheck # ディスクの残りの監視
   notify/agent-host-ups-notify # NUT の upsmon から呼ぶ、UPS の通知(agent-notify に渡す)
+  perf/agent-host-perf      # 性能の記録と、まとめて見るスクリプト(sample・bench・report。/usr/local/bin に置く)
   migrate/                  # 環境を入れ替えるときの書き出し(agent-host-backup)と取り込み(agent-host-restore)
   first-login/              # 利用者ごと: first-login.sh(セッションを立てる前に、88 が利用者のバスで一度だけ。gsettings)、desktop-env.sh(セッションが立つたび。壁紙の色と Dock)
-tests/                      # just test(env.yaml の検査と stage.sh、利用者のホームへの書き込み、移行の書き出し、通知、一時ディレクトリ。root が要るものは Docker の中だけ)
+tests/                      # just test(env.yaml の検査と stage.sh、利用者のホームへの書き込み、移行の書き出し、通知、性能の記録、一時ディレクトリ。root が要るものは Docker の中だけ)
 examples/
   fleet/                    # 構成リポジトリのひな形(docs/fleet.md)
 docs/
@@ -87,7 +90,7 @@ docs/
 - **公開される前提で書く。** 会社名・ホスト名・IP・個人のメールアドレスを本文・コメント・コミットメッセージに書かない(LICENSE と NOTICE の著作権者表示、それを入れる手順書の PDF の発行者表示、README の「ライセンス / 位置づけ」で PROPAGANDIST の OSS であることを書く 1 か所、このリポジトリ自身の GitHub の URL(clone や Releases の案内)は除く)。特定の組織や読者を前提にしない(「社内」「社外」「当社」「作業者」と書かず、「LAN」「組織」「利用者」などと書く。組織の予定や判断の経緯はこのリポジトリに書かない)
 - **スクリプトは冪等に。** 再実行しても壊れないこと。`set -euo pipefail` を付ける
 - **late-commands は薄く。** 処理はスクリプトに置き、late-commands からは呼ぶだけ(将来 Ansible に移しやすくするため)
-- **バージョンは固定。** Node.js、npm パッケージ、Claude Code、Orca、GitHub CLI、Gitea CLI、Docker、uv、mise、VS Code、Zed、クラウドの CLI はバージョンを明示する。例外は、公式リポジトリに最新版しかない Google Chrome(unattended-upgrades で自動更新する)と、版を指定する方法がない Zed の拡張機能、VS Code の拡張機能が依存で入れるものと、env.yaml の `vscode_extensions` で版を書かなかったもの(どれも入れたときの最新で、その後は更新しない)
+- **バージョンは固定。** Node.js、npm パッケージ、Claude Code、Orca、GitHub CLI、Gitea CLI、Docker、uv、mise、VS Code、Zed、クラウドの CLI、Ollama はバージョンを明示する。例外は、公式リポジトリに最新版しかない Google Chrome(unattended-upgrades で自動更新する)と、版を指定する方法がない Zed の拡張機能、VS Code の拡張機能が依存で入れるものと、env.yaml の `vscode_extensions` で版を書かなかったもの、env.yaml の `llm.models` の Ollama のモデル(タグの指す版が動く)(どれも入れたときの最新で、その後は更新しない)
 - **確認できていない挙動は推測で埋めない。** SPEC.md §9 の未確定事項は、調べた結果か「未確認」をコメントと docs/notes.md に残す
 - **シンプルに保つ。** 過剰な抽象化や汎用化はしない。1台〜数台を確実に作れることが目的
 - コメントとドキュメントは日本語
