@@ -28,12 +28,18 @@
 - docs/fleet.md: 回復用の age の鍵と SSH の鍵を足すこと(3)、Windows での sops・age の入れ方と `sops edit` の `EDITOR`(3)、暗号化していない値も sops を通して変えること(3)、足した人の鍵の確かめ方(8)、鍵やパスワードをなくしたときの戻し方(10)を書いた。手順書の「複数台を管理する」にも要点を足した
 - 手順書に、手元の PC の Orca からホストの Orca につなぐ手順(Remote Orca Server、ベータ)を足した。公式の文書から書き、LAN の IP で 6768 を足してつながることを確かめた。2 人目以降のポートと、版が違うときは未確認(#37)
 - `just guide-check`: 手順書の PDF を作り、余白へのはみ出しを確かめる(ログの Overfull、コマンドの枠の長い行、ページの画像の左右の余白)。`just release-check` でも行う
+- `just footprint <ホスト> [秒]`: メモリと CPU を、サービス・利用者のセッション・アプリの単位(cgroup)ごとに見る。SSH で読むだけで、sudo は要らない(#44)
+
+### 変更
+- 使わない常駐と定期の処理を止めた(#44): gnome-settings-daemon の 10 個(アクセシビリティ、色、時刻、ディスクの警告、機内モード、スクリーンセーバーの口、共有、音、USB の保護、ペンタブレット)、Ubuntu が既定で有効にする拡張機能の 5 つ(デスクトップのアイコン、タイル配置、snap の権限の確認と検索、ウェブ検索。入っているホストでは一度だけ止め、本人が有効にしなおせばそれに従う)、appstream と packagekit(消す)、Ubuntu Pro の APT News と ESM の取得。journald の記録は 1GB まで、Chrome は窓を閉じたら後ろに残さない。デスクトップのアイコンは出なくなる
 
 ### 修正
 - 移行で `~/.config/orca/orcad.lock` が一緒に移り、取り込んだあと Orca が「another machine」のダイアログで起動しなかった。書き出しで `orcad.lock` と `Singleton*`(同じ種類の印で、機械の名前が入る)を除き、取り込みでも、すでにある書庫から展開しない。これまでの手での削除は要らない(#52)
 - `just restore` が、メモリの半分より大きい書き出しを取り込めなかった(`No space left on device`)。取り込みは書き出しを丸ごと置いてから展開するが、置き場所が tmpfs の `/tmp` だった。ディスクの上の `/var/tmp` に置く。手順書に、取り込むホストのディスクには書き出しの大きさに加えて展開する分の空きが要ることを書いた(#51)
 - HDD のホストで `just vm-test` が上限の 120 分を超えた。QEMU のディスクを `cache=unsafe` にし(使い捨ての VM なので、ゲストの fsync をホストのディスクまで届けない)、入れなおしから構成の終わりまでが約 29 分になった(#66)
 - Linux の手元で `just verify-rdp` が試験用の VM につながらなかった(Docker の中の FreeRDP が `host.docker.internal` を引けない)。手元が Linux なら Docker を `--network host` で動かす。`vm-test.sh` に実行の権限がなく Linux の just から動かなかったので付けた(#35)
+- 一度も RDP でつないでいない利用者のセッションで、Orca(Wayland)と gnome-shell が CPU を使い続けていた(VM で 2 つあわせて CPU 1 つ分)。Orca を X11(Xwayland)で起動し、日本語入力は fcitx5 の GTK のモジュールで受ける(#50)
+- fcitx5 に替えたあとも ibus のパッケージが残り、X11 のアプリの入力の指定が `XMODIFIERS=@im=ibus` のままで、ibus-x11 が利用者ごとに起動していた。ibus のパッケージを消す(#42)
 - 65-docker.sh の subuid/subgid のコメントが「手で決める」になっていた。実際は useradd が割り当てるので、そう直した(#29)
 - README の「秘密情報が入るファイル」に、ホストの `/opt/agent-host/users/`(利用者ごとの値。RDP の仮のパスワードを含む)が抜けていた。足した(手順書には書いてあった)
 - docs/notes.md の「運用上の注意」の秘密情報が入るファイルにも、`/opt/agent-host/users/` と `/opt/agent-host.prev/` を足した
