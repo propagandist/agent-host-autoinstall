@@ -12,8 +12,10 @@
 
 ### env.yaml の変更
 - `vm` を足した(true か false)。書かなければ今までどおり(false)
+- `llm` を足した(mode・url・api_key・models・default_model・context_length)。書かなければ今までどおり(使わない)。構成リポジトリでは `.sops.yaml` の `encrypted_regex` と `with-env.sh` に `api_key` を足す
 
 ### 追加
+- env.yaml の `llm` でローカル LLM を使えるようにした(64-llm.sh)。`local` はこのホストで Ollama 0.40.13 を動かし(127.0.0.1:11434 だけ。クラウドの機能は止め、メモリの上限は半分)、`llm.models` を取得する。`remote` は LAN の Ollama のサーバーにつなぐ設定だけを置く。エージェントの既定は変えず、Claude Code は `claude-local`、Codex は `codex --profile local`、OpenCode はモデル `agent-host-llm/<名前>` で使う。`just verify` も見る
 - 実機の性能を定期的に記録する。負荷の履歴は sysstat(28 日残す)と、sar にない値(AMD の GPU、利用者ごとの cgroup、gnome-shell のメモリ)を 5 分ごとに記録するタイマー。速さの測定は、毎晩 04:30 ごろに、直近の成功から 7 日以上経っていて空いているときだけ、sysbench と fio で CPU・メモリ・ディスクを測る。`just perf <ホスト>` でまとめて見て、`just perf-bench <ホスト>` で今すぐ測る。BIOS・メモリの速度・ディスクなどの条件も記録し、変わった回を区切って比べる。構成リポジトリのひな形に `just perf-save` を足した。sysstat、fio、sysbench、dmidecode を入れる(#63・#60)
 - env.yaml の `vm` を `true` にすると、QEMU/KVM と UEFI のファームウェアを入れ、利用者全員を kvm に入れる(66-vm.sh)。エージェントがそのホストで `just vm-test` を回せる。`false` に戻すと kvm から外す。`just verify` も見る(#35)
 - `just win-vm`: Windows 11 の VM(QEMU/KVM)を立て、エージェントが ssh(PowerShell)と画面の撮影・キーの送信(QMP)で、手元の PC が Windows のときに当たること(リモート デスクトップ接続でホストにつなぐ、Git Bash で just)を確かめられる。評価版の ISO(日本語の Enterprise、90 日)を取り、autounattend.xml で無人で入れて OpenSSH サーバーまでそろえる。Secure Boot と TPM 2.0(swtpm)を付け、Windows 11 の要件は外さない。env.yaml の `vm` で swtpm も入れる(66-vm.sh)。`just verify` は swtpm と Secure Boot の UEFI のファームウェアも見る
