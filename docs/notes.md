@@ -547,7 +547,18 @@ VirtualBox の VM(CPU 1 つ、メモリ 4GB、利用者 2 人、gnome-shell 50.1
 - 試してやめたこと: gnome-shell に `--virtual-monitor` を付けて起動のときから画面を持たせると、空回りは止まった。しかしヘッドレスの gnome-remote-desktop は、つなぐたびに自分の仮想モニター(Meta-1)を足し(`screen-share-mode` が `mirror-primary` でも同じ)、RDP には壁紙だけの 2 枚目の画面が出て、Orca とパネルは見えない 1 枚目の側に残った
 - just update で上げたホスト: 利用者の systemd は動き続けるので、前に受け取った `XMODIFIERS=@im=ibus` を再起動まで持ち続ける。動いている ibus-x11 も、セッションを立てなおすまで残る
 - 2026-11-03、core の QEMU/KVM の VM(CPU 1、4e1607d)で、再起動して誰もつながないまま 10 分おいて `pidstat -u 20 1` を取った。1% を超えるプロセスはなく(gnome-shell 0.15〜0.20%、orca-ide 最大 0.25%)、mpstat の idle は 90.68%(iowait 7.41%)
-- 未確認: 実機での空回りと、直したあとの CPU。X11 の Orca での HiDPI の表示、クリップボード、ファイルのダイアログ
+- 未確認: 実機での空回りと、直したあとの CPU。X11 の Orca での HiDPI の表示(クリップボードとファイルのダイアログは、下の「RDP の画面での日本語入力とデスクトップの目視の確認」で確かめた)
+
+### RDP の画面での日本語入力とデスクトップの目視の確認(2026-11-28、QEMU/KVM で確認、#50・#77)
+
+develop の f0007d9 を `just vm-test` で入れた QEMU/KVM の VM(CPU 2、メモリ 4GB、利用者 2 人、`keyboard_layout: us`。fcitx5 5.1.19、fcitx5-mozc 2.29.5160.102、VS Code 1.143.1)で、再起動のあと初めて画面を開く接続で確かめた。
+
+- 確かめ方: Docker の ubuntu:26.04 に freerdp3-x11・xvfb・xauth・imagemagick・xdotool・xclip を入れ、`--network host` で動かす。Xvfb(1920x1080)の上で `xfreerdp3 /v:127.0.0.1:<13389 など> /u:<利用者> /p:<仮のパスワード> /cert:ignore /size:1920x1080 /bpp:32 /gfx /network:auto /kbd:layout:0x411 /f` でつなぎ(`/f` は座標を画面に合わせるため)、xdotool でクリックとキーを送り、`import -window root` で撮る。クリップボードは、コンテナの側の `xclip -selection clipboard` との行き来で見る
+- alice・bob とも、次の 7 つが通った: Orca(X11)の入力欄で Ctrl+Space と `nihongo` で未確定の「にほんご」が欄の中に出て、space で候補の一覧が入力の位置に出る。クリップボードを両向きに行き来できる。Orca のフォルダーを開く画面(GNOME のファイルのダイアログ)が出る。Ctrl+Alt+T の Xfce Terminal、Chrome、VS Code でも同じように打てる。上のパネルに fcitx5 と Clipboard Indicator のアイコンがある。デスクトップにアイコンが並ばない。確定した文字は重複しなかった
+- アプリと入力の経路: Xwayland につないでいたのは Orca だけで(`GTK_IM_MODULE=fcitx` で im-fcitx5)、VS Code・Chrome・Xfce Terminal は Wayland でつないでいた(ソケットのつなぎ先が `wayland-0`。VS Code・Chrome は GTK の入力モジュールを読み込まず、Xfce Terminal は im-wayland)。Wayland のアプリの入力は gnome-shell から fcitx5 の IBus の口へ届くので、新しく入れたときに gnome-shell が fcitx5 につなぐことも、これで確かめたことになる。`xlsclients -l` は WM_COMMAND のない窓を出さないので、それだけでは Wayland とは決められない
+- fcitx5 の候補の窓(classicui)は、マウスが乗った行を強調して描き、マウスを離してもその行に残る。Mozc が選んでいる候補(Enter で確定するもの)は変わらないので、強調と確定する候補がずれて見える。xdotool でクリックしたあとのマウスの位置が、たまたま候補の窓の行に重なっていて、VS Code でだけずれたように見えた(#77)。Chrome でマウスを 6 番の行に乗せて離すと強調が 6 番に残り、Enter では 2 番(Mozc が選んでいた候補)が確定した。目視で確かめるときは、打つ前にマウスを候補の窓が出ない場所へ動かしておく。このリポジトリの設定で変えられるかは調べていない
+- つないだとき、fcitx5 の「Wayland 診断」の通知(入力メソッドのポップアップのために Input Method Panel を勧めるもの)が出ていた。候補の窓はどのアプリでも入力の位置に出た
+- 未確認: Windows の mstsc と実際のマウス・キーボードで見たときの候補の窓の強調、半角/全角・無変換のキー(この VM は us 配列で、Ctrl+Space で切り替えた)、画面を開いたあとの gnome-shell と Orca の CPU(#50)
 
 ### mstsc の資格情報の画面の PIN と指紋(2026-10-27)
 
@@ -671,7 +682,7 @@ VirtualBox の VM(CPU 1 つ、メモリ 4GB、利用者 2 人、gnome-shell 50.1
 - Mermaid CLI: プロキシ・独自の CA の下での `npm install`、自動更新された Chrome と固定した puppeteer の版がずれたときの動作(#28)
 - vm-test: 関数に寄せた VirtualBox の版の回しなおし(#35)
 - ローカル LLM(env.yaml の llm): Claude Code・Codex・OpenCode から答えが返るまで(VM では要求が届くまでを確かめた)、内蔵 GPU(Vulkan)での推論、remote のサーバー(上の「ローカル LLM」)
-- 日本語入力の fcitx5: 新しく入れたときと just update のときに gnome-shell が fcitx5 につなぐこと、Orca 以外の Xwayland のアプリでの入力、systemd-oomd がこの利用者の user@ を見なくなっていた理由(#36・#21。上の「半角/全角の押しっぱなしで gnome-shell が漏れて固まる」)
+- 日本語入力の fcitx5: just update のときに gnome-shell が fcitx5 につなぐこと(新しく入れたときは、上の「RDP の画面での日本語入力とデスクトップの目視の確認」で確かめた)、Orca 以外の Xwayland のアプリでの入力、systemd-oomd がこの利用者の user@ を見なくなっていた理由(#36・#21。上の「半角/全角の押しっぱなしで gnome-shell が漏れて固まる」)
 - CCManager 4.4.9 を AVX のない CPU で使うこと。VirtualBox の VM(CPU に avx・avx2・fma が見えない)では、Bun で作った本体が SIGILL で落ち、起動のラッパーがそれを隠して何も出さずに 0 で終わるので、just verify の版の確認だけが落ちた(2026-11-01、#72)。AVX のない古い実機でも同じく使えないとみているが、実機では試していない
 - 原因を調べていないもの: インストール中にライブ環境のログイン画面で止まって見えること、first-login の "RDP server certificate is invalid"、`localectl set-x11-keymap` の "Access denied"、RDP での Caps Lock の状態のずれ
 
