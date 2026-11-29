@@ -10,6 +10,62 @@
 
 ## [未リリース]
 
+## [0.4.0] - 2026-11-29 — Samba とローカル LLM と性能の記録を足す版
+
+### env.yaml の変更
+- `vm` を足した(true か false)。書かなければ今までどおり(false)
+- `samba` を足した(true か false)。書かなければ今までどおり(false)
+- `llm` を足した(mode・url・api_key・models・default_model・context_length)。書かなければ今までどおり(使わない)。構成リポジトリでは `.sops.yaml` の `encrypted_regex` と `with-env.sh` に `api_key` を足す
+
+### 追加
+- env.yaml の `samba` を `true` にすると、利用者が手元のエクスプローラー(macOS は Finder)で `\\<ホスト>\<利用者>` をネットワーク ドライブにつなぎ、自分のホームのファイルをやり取りできる(45-samba.sh)。SMB3 と暗号化だけ、445 番だけ(NetBIOS なし)、本人のホームだけ、印刷と guest なし。5 回続けて間違えたら 10 分止める。ufw の 445 番は `lan_cidrs` だけ。外した利用者の Samba のアカウントは止める。`false` に戻すと smbd を止めて 445 番を閉じる。`just verify` も見る(#76)
+- `agent-host-passwd`: 利用者が RDP のパスワードを変える(RDP のデーモンも再起動する)。Samba を使う台では Samba のパスワードも同じ値に変える。Samba のアカウントは、まだないときだけ `rdp.initial_password` で作る(#76)
+- 移行の書き出しと取り込みで、本人が変えた Samba のパスワード(NT ハッシュ)を移す。取り込み先で `samba` を選んでいるときだけ取り込む(#76)
+- `just vm-test` が、VM の 445 番も手元へ転送する(ずれは RDP と同じで、既定は 10445)
+- env.yaml の `llm` でローカル LLM を使えるようにした(64-llm.sh)。`local` はこのホストで Ollama 0.40.13 を動かし(127.0.0.1:11434 だけ。クラウドの機能は止め、メモリの上限は半分)、`llm.models` を取得する。`remote` は LAN の Ollama のサーバーにつなぐ設定だけを置く。エージェントの既定は変えず、Claude Code は `claude-local`、Codex は `codex --profile local`、OpenCode はモデル `agent-host-llm/<名前>` で使う。`just verify` も見る
+- 実機の性能を定期的に記録する。負荷の履歴は sysstat(28 日残す)と、sar にない値(AMD の GPU、利用者ごとの cgroup、gnome-shell のメモリ)を 5 分ごとに記録するタイマー。速さの測定は、毎晩 04:30 ごろに、直近の成功から 7 日以上経っていて空いているときだけ、sysbench と fio で CPU・メモリ・ディスクを測る。`just perf <ホスト>` でまとめて見て、`just perf-bench <ホスト>` で今すぐ測る。BIOS・メモリの速度・ディスクなどの条件も記録し、変わった回を区切って比べる。構成リポジトリのひな形に `just perf-save` を足した。sysstat、fio、sysbench、dmidecode を入れる(#63・#60)
+- env.yaml の `vm` を `true` にすると、QEMU/KVM と UEFI のファームウェアを入れ、利用者全員を kvm に入れる(66-vm.sh)。エージェントがそのホストで `just vm-test` を回せる。`false` に戻すと kvm から外す。`just verify` も見る(#35)
+- `just win-vm`: Windows 11 の VM(QEMU/KVM)を立て、エージェントが ssh(PowerShell)と画面の撮影・キーの送信(QMP)で、手元の PC が Windows のときに当たること(リモート デスクトップ接続でホストにつなぐ、Git Bash で just)を確かめられる。評価版の ISO(日本語の Enterprise、90 日)を取り、autounattend.xml で無人で入れて OpenSSH サーバーまでそろえる。Secure Boot と TPM 2.0(swtpm)を付け、Windows 11 の要件は外さない。env.yaml の `vm` で swtpm も入れる(66-vm.sh)。`just verify` は swtpm と Secure Boot の UEFI のファームウェアも見る
+- `just vm-test` が QEMU/KVM でも動く。VBoxManage があれば VirtualBox、なくて QEMU と `/dev/kvm` があれば QEMU を選ぶ(`AGENT_HOST_VM_BACKEND` で決められる)。kvm のグループが今のセッションに効いていなければ `sg kvm` で実行しなおす(26.04 では `sg` が util-linux-extra にあるので、66-vm.sh で入れる)。転送のポートを `AGENT_HOST_VM_SSH_PORT`・`AGENT_HOST_VM_RDP_PORT_OFFSET` で変えられ、使われていれば入れなおす前に止まる(#35)
+- Mermaid CLI(`mmdc`)12.0.0 を既定で入れる。エージェントが Mermaid の図を SVG・PNG・PDF に描き出せる。peer の puppeteer も 25.16.0 に固定して `/opt/mermaid-cli-<版>` に入れ、ブラウザは Google Chrome を使う(chrome-headless-shell は取らない)(#28)
+- git-flow(AVH 版、Ubuntu の apt)を既定で入れる。エージェントが `git flow feature start` / `finish` で GitFlow のブランチ運用を行える(#33)
+- `just verify` が利用者ごとの rootless Docker で `hello-world` を動かす(手元になければ取得し、終わったら消す。取得できなければ未検証)。pasta の設定(passt と drop-in)、`/etc/subuid`・`/etc/subgid` の範囲(利用者ごとに 65536 個以上で、重ならない)、env.yaml から外した利用者の Docker が止まっていることも見る(#29)
+- 構成リポジトリのひな形に `just check-age-key <鍵>` を足した。その age の鍵だけで、暗号化したすべてのファイルを復号できるかを確かめる(sops は `SOPS_AGE_KEY_FILE` を渡しても手元の `keys.txt` も読むので、そのままでは確かめにならない)
+- 構成リポジトリのひな形の `with-env.sh` が、暗号化していないファイルに秘密の値(`encrypted_regex` と同じ名前で、空でない値)があると止まる(値は出さず、行の番号だけを出す)。sops がないときは入れ方の案内を出す(#34)
+- docs/fleet.md: 回復用の age の鍵と SSH の鍵を足すこと(3)、Windows での sops・age の入れ方と `sops edit` の `EDITOR`(3)、暗号化していない値も sops を通して変えること(3)、足した人の鍵の確かめ方(8)、鍵やパスワードをなくしたときの戻し方(10)を書いた。手順書の「複数台を管理する」にも要点を足した
+- 手順書に、手元の PC の Orca からホストの Orca につなぐ手順(Remote Orca Server、ベータ)を足した。公式の文書から書き、LAN の IP で 6768 を足してつながることを確かめた。2 人目以降のポートと、版が違うときは未確認(#37)
+- `just guide-check`: 手順書の PDF を作り、余白へのはみ出しを確かめる(ログの Overfull、コマンドの枠の長い行、ページの画像の左右の余白)。`just release-check` でも行う
+- `just footprint <ホスト> [秒]`: メモリと CPU を、サービス・利用者のセッション・アプリの単位(cgroup)ごとに見る。SSH で読むだけで、sudo は要らない(#44)
+
+### 変更
+- 使わない常駐と定期の処理を止めた(#44): gnome-settings-daemon の 10 個(アクセシビリティ、色、時刻、ディスクの警告、機内モード、スクリーンセーバーの口、共有、音、USB の保護、ペンタブレット)、Ubuntu が既定で有効にする拡張機能の 5 つ(デスクトップのアイコン、タイル配置、snap の権限の確認と検索、ウェブ検索。入っているホストでは一度だけ止め、本人が有効にしなおせばそれに従う)、appstream と packagekit(消す)、Ubuntu Pro の APT News と ESM の取得。journald の記録は 1GB まで、Chrome は窓を閉じたら後ろに残さない。デスクトップのアイコンは出なくなる
+
+### 修正
+- 移行で `~/.config/orca/orcad.lock` が一緒に移り、取り込んだあと Orca が「another machine」のダイアログで起動しなかった。書き出しで `orcad.lock` と `Singleton*`(同じ種類の印で、機械の名前が入る)を除き、取り込みでも、すでにある書庫から展開しない。これまでの手での削除は要らない(#52)
+- `just restore` が、メモリの半分より大きい書き出しを取り込めなかった(`No space left on device`)。取り込みは書き出しを丸ごと置いてから展開するが、置き場所が tmpfs の `/tmp` だった。ディスクの上の `/var/tmp` に置く。手順書に、取り込むホストのディスクには書き出しの大きさに加えて展開する分の空きが要ることを書いた(#51)
+- HDD のホストで `just vm-test` が上限の 120 分を超えた。QEMU のディスクを `cache=unsafe` にし(使い捨ての VM なので、ゲストの fsync をホストのディスクまで届けない)、入れなおしから構成の終わりまでが約 29 分になった(#66)
+- Linux の手元で `just verify-rdp` が試験用の VM につながらなかった(Docker の中の FreeRDP が `host.docker.internal` を引けない)。手元が Linux なら Docker を `--network host` で動かす。`vm-test.sh` に実行の権限がなく Linux の just から動かなかったので付けた(#35)
+- 一度も RDP でつないでいない利用者のセッションで、Orca(Wayland)と gnome-shell が CPU を使い続けていた(VM で 2 つあわせて CPU 1 つ分)。Orca を X11(Xwayland)で起動し、日本語入力は fcitx5 の GTK のモジュールで受ける(#50)
+- fcitx5 に替えたあとも ibus のパッケージが残り、X11 のアプリの入力の指定が `XMODIFIERS=@im=ibus` のままで、ibus-x11 が利用者ごとに起動していた。ibus のパッケージを消す(#42)
+- 65-docker.sh の subuid/subgid のコメントが「手で決める」になっていた。実際は useradd が割り当てるので、そう直した(#29)
+- README の「秘密情報が入るファイル」に、ホストの `/opt/agent-host/users/`(利用者ごとの値。RDP の仮のパスワードを含む)が抜けていた。足した(手順書には書いてあった)
+- docs/notes.md の「運用上の注意」の秘密情報が入るファイルにも、`/opt/agent-host/users/` と `/opt/agent-host.prev/` を足した
+- 手順書の「ファイルのやり取り(SFTP)」に、つなぐ人が手元の PC で鍵を作る手順(`ssh-keygen -t ed25519`)と、公開鍵を env.yaml に書いて反映するまでの流れを足した(#38)
+- 構成リポジトリのひな形の `.sops.yaml` の `path_regex` が `/` 区切りだけを見ていて、Windows の sops では `hosts/<ホスト>.yaml` が `no matching creation rules found` で暗号化できず、RDP の仮のパスワードが平文で残った。`/` と `\` の両方を許す。Windows でひな形から構成リポジトリを作っていたら、`.sops.yaml` の `path_regex` を `(^|[/\\])(common|hosts[/\\][^/\\]+)\.yaml$` にして `hosts/*.yaml` を暗号化し、平文で履歴に入った仮のパスワードは、まだ変えていない人に変えてもらう(#34)
+- `just rdp` が、どの利用者の接続ファイルにもユーザー名 `agent` を入れていた。3 つ目の引数で `rdp.username` を渡す(省くとユーザー名を書かない)
+- 手順書の PDF で、本文の余白や枠の外へはみ出していたところを直した(全体の構成と起動の流れの図、コマンドの枠の長い行、「0.2 から上げるとき」の段落、表の見出しの行の地の色)
+
+### 確認した環境
+- エージェントのホスト(HDD)の QEMU/KVM の VM(CPU 2、メモリ 4GB、利用者 2 人、`samba: true` の env)で、release/0.4.0 の `just vm-test`(ba36872)の 9 項目がすべて通った。入れなおしから 2 人の RDP が待ち受けるまで人手なし、`just verify`(268 項目)・`just verify-rdp`(2 人)、電源を切ったあとの戻り、1 人目の gnome-shell を落としてその人だけ戻り 2 人目が続くこと。全体で約 51 分、入れなおしから構成の終わりまで約 37 分(#66)
+- 同じ VM で、利用者どうしがホームを読めないこと(`ls` が Permission denied)と、本人が `agent-host-passwd` でパスワードを変えると、新しいパスワードで RDP(FreeRDP の認証)と Samba の両方に入れ、古いパスワードではどちらも入れないこと
+- Samba(#76)は、feature ブランチの VM で、手元の smbclient から確かめた。本人のホームだけに入れること、SMB3 と暗号化(AES-128-GCM)、5 回の間違いでロックされ 10 分で戻ること、just update のあとも変えたパスワードのままであること、利用者を外す・`samba: false`・戻すの切り替え(詳しくは docs/notes.md)
+- `just release-check`。Linux の手元では root の試験が飛ぶので(#69)、Docker の中で root として 92 件をすべて流して通った(#51・#52 の移行の試験と、Samba のパスワードの移行の試験を含む)
+- 同じ VM の利用者 2 人で、`mmdc` の SVG・PNG・PDF(PNG の日本語は目視で文字化けなし)と、`git flow` の init・feature start・finish。2 回目の just update で Mermaid CLI を入れなおさないこと
+- 未確認: 関数に寄せた vm-test の VirtualBox の版、PDF の日本語の目視、実機での性能の記録(#63。反映は管理者の作業)、Windows のエクスプローラーから Samba につなぐこと
+
+### 文書
+- Windows のリモート デスクトップ接続(mstsc)で、手元の Windows Hello の PIN や指紋を求められたときの対処(「その他」→「別のアカウントを使用する」)と、「このアカウントを記憶する」で保存されないときに `cmdkey` で保存する方法を、手順書に書いた
+
 ## [0.3.2] - 2026-10-27 — 実機で固まるのを直す版
 
 ### env.yaml の変更

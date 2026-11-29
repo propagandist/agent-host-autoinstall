@@ -17,7 +17,9 @@ set -euo pipefail
 [ -f /var/lib/agent-host/provisioned ] || { echo "構成が終わっていない(/var/lib/agent-host/provisioned がない)" >&2; exit 1; }
 load_env
 
-work="$(mktemp -d)"
+# 書き出しは丸ごと置いてから何回も読むので、ディスクの上の /var/tmp に置く。/tmp は tmpfs(メモリの半分)で、
+# それより大きい書き出しは置ききれずに止まった(Issue #51)
+work="$(mktemp -d -p /var/tmp agent-host-restore.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 cat >"$work/backup.tar.zst"
 tar --zstd -xf "$work/backup.tar.zst" -C "$work" agent-host-manifest.txt ||
@@ -58,7 +60,8 @@ for pkg in claude-code orca-ide docker-ce code gh; do
 done
 
 # ホストの身元(ホームの外)は root で展開する。書き出しは root の tar のあとに利用者ごとの tar が続くので -i で読む
-tar --zstd -i -xpf "$work/backup.tar.zst" -C / --anchored --exclude=agent-host-manifest.txt "${home_args[@]}"
+tar --zstd -i -xpf "$work/backup.tar.zst" -C / --anchored --exclude=agent-host-manifest.txt --exclude=agent-host-samba.txt \
+    "${home_args[@]}"
 # ホームの分は、利用者ごとにその人の権限で、その人のホームの分だけを展開する(書庫は root が開いて標準入力で渡す)。
 # 1 人が失敗しても、ほかの人の分は続け、最後に失敗として終わる。ホームの中のリンクがホームの外を指していると、
 # 利用者の権限では書けずに失敗する(ホームの外は変わらない)
@@ -67,7 +70,10 @@ restore_home() {
     local home rc=0
     home="$(sed -n "s/^home\.$AGENT_USER=//p" "$manifest")"
     grep -q "^path=$home/" "$manifest" || return 0
-    agent_run tar --zstd -i -xpf - -C / --anchored "$home" <"$work/backup.tar.zst" || rc=$?
+    # Orca の印は、印を除く前の書き出しにも入っているので、ここでも展開しない(Issue #52)
+    agent_run tar --zstd -i -xpf - -C / --anchored \
+        --exclude="$home/.config/orca/orcad.lock" --exclude="$home/.config/orca/Singleton*" \
+        "$home" <"$work/backup.tar.zst" || rc=$?
     chmod 700 "$AGENT_HOME"
     if [ "$rc" -ne 0 ]; then
         echo "[agent-host] 注意: $AGENT_USER の取り込みで tar が $rc で終わった(上のエラーを見る)" >&2
@@ -79,6 +85,26 @@ for name in "${restore_users[@]}"; do
     restore_home
 done
 chmod 600 /etc/ssh/ssh_host_*_key 2>/dev/null || true
+# Samba のパスワード(本人が変えたもの)。書き出しの「名前:NT ハッシュ」を、取り込んだ利用者の分だけ入れる。
+# 前の版の書き出しにはないので、そのときは何もしない(Samba は仮のパスワードのまま)
+tar --zstd -xf "$work/backup.tar.zst" -C "$work" agent-host-samba.txt 2>/dev/null || true
+if [ -s "$work/agent-host-samba.txt" ]; then
+    if [ "${AH_SAMBA:-0}" = 1 ] && command -v pdbedit >/dev/null; then
+        while IFS=: read -r name hash; do
+            case " ${restore_users[*]} " in *" $name "*) ;; *) continue ;; esac
+            [[ "$hash" =~ ^[0-9A-F]{32}$ ]] || continue
+            if ! pdbedit -L -u "$name" >/dev/null 2>&1; then
+                # まだアカウントがなければ、使わないパスワードで作ってから置き換える
+                tmp="$(head -c 24 /dev/urandom | base64)"
+                printf '%s\n%s\n' "$tmp" "$tmp" | smbpasswd -a -s "$name" >/dev/null
+            fi
+            pdbedit -u "$name" --set-nt-hash "$hash" >/dev/null
+            echo "[agent-host] $name の Samba のパスワードを、書き出し元のものにした" >&2
+        done <"$work/agent-host-samba.txt"
+    else
+        echo "[agent-host] 注意: このホストは env.yaml の samba を選んでいないので、Samba のパスワードは取り込まない" >&2
+    fi
+fi
 # RDP の認証情報(本人が変えたもの)は、~/.local/share/gnome-remote-desktop ごと書き出し元のものが移る
 # (TPM のある機械では TPM に入るので移らない。未確認。移らなければ just update で仮の値が入る)
 systemctl restart ssh || true

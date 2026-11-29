@@ -11,7 +11,9 @@ SPEC.md §7 の手順。まず仮想マシン(KVM/QEMU、Windows では VirtualB
 | `just test` | env.yaml の検査(知らないキー、SOPS のまま、書き忘れ、値の形、組み合わせ)、重ね方、生成する env.sh と /opt/agent-host に置くものの形 | ホストは要らない |
 | `just verify <ホスト>` | 下の「構成の確認」のうち、画面を見なくてよいもの(全体と、利用者ごとの節)。固定した版は、そのホストの `/opt/agent-host/post-install/` に書いてある値と比べる。何も変えない(ホストの上では `sudo /opt/agent-host/verify.sh`) | SSH と sudo のパスワード |
 | `just verify-rdp <ホスト> [--ask <利用者>] [env.yaml...]` | 利用者ごとに、その人の port で RDP の認証(NLA)が通ること。仮のパスワード(`rdp.initial_password`)で通らなければ「未検証」(本人が変えていれば正常)、`--ask` でその人の今のパスワードを聞いて確かめる。つながらない・TLS のエラーは失敗。画面は開かない(FreeRDP の `+auth-only`)。ポートに足す数は環境変数 `AGENT_HOST_RDP_PORT_OFFSET` | 手元の Docker か `xfreerdp3` |
-| `just vm-test [env.yaml...]` | VirtualBox の VM に今のスクリプトで作った ISO を入れなおし、下の 1・3・4(認証まで)・8 を人手なしで行い、その都度 `verify` と `verify-rdp` を通す。8 は 1 人目の gnome-shell を落とし、その人だけが戻り、2 人目の gnome-shell が続いていることを見る | VirtualBox、試験用の env.yaml(docs/release.md。users は 2 人以上、port は 3389〜3392)。1〜2 時間。VM の中身は消える |
+| `just vm-test [env.yaml...]` | VM(VirtualBox か QEMU/KVM)に今のスクリプトで作った ISO を入れなおし、下の 1・3・4(認証まで)・8 を人手なしで行い、その都度 `verify` と `verify-rdp` を通す。8 は 1 人目の gnome-shell を落とし、その人だけが戻り、2 人目の gnome-shell が続いていることを見る | VirtualBox か QEMU/KVM(エージェントのホストでは env.yaml の `vm`)、試験用の env.yaml(docs/release.md。users は 2 人以上、port は 3389〜3392)。1〜2 時間。VM の中身は消える |
+
+手元の PC が Windows のときに当たること(リモート デスクトップ接続の画面、半角/全角などのキーの届き方)は、`just win-vm` で Windows 11 の VM(QEMU/KVM。エージェントのホストでは env.yaml の `vm`)を立て、その中の mstsc から `just vm-test` の VM(VM からは 10.0.2.2:13389〜)につないで確かめられる(docs/notes.md「エージェントのホストで Windows の VM を回す」)。
 
 `just vm-test` が通っても、人が確かめるものが残る: 2(各ログインと RDP のパスワードの変更)、4 のうち画面と日本語入力と記号、2 人で同時につなぐこと、5、6、7(LAN の外から)、9。
 
@@ -40,7 +42,7 @@ sudo ss -tlnp | grep gnome-remote
 
 ## 構成の確認(1 のあとに SSH で)
 
-`just verify <ホスト>` が、下の表のうち画面を見なくてよいものの多くをまとめて確かめる。対象外は、ディスク、ネットワーク、NTP の同期先、VS Code のメニュー、`hello-world` や `wget` の実行、pnpm と `ulimit -n` の実際の値、SFTP、開発用のポート、移行、Zed の拡張機能の中身、Chrome の自動更新の許可元。✗ が出たら、該当する行のコマンドで詳しく見る。
+`just verify <ホスト>` が、下の表のうち画面を見なくてよいものの多くをまとめて確かめる。対象外は、ディスク、ネットワーク、NTP の同期先、VS Code のメニュー、コンテナからの `wget`、pnpm と `ulimit -n` の実際の値、SFTP、開発用のポート、移行、Zed の拡張機能の中身、Chrome の自動更新の許可元。✗ が出たら、該当する行のコマンドで詳しく見る。
 
 | 確認すること | コマンド | 期待する結果 |
 |---|---|---|
@@ -65,23 +67,29 @@ sudo ss -tlnp | grep gnome-remote
 | 利用者の git | `sudo -u <名前> git config --global --list` | user.name・user.email・init.defaultbranch=main |
 | inotify | `sysctl fs.inotify.max_user_watches` | 524288 |
 | 確認画面を出さない | `grep ^enabled /etc/default/apport; sudo ls /home/<名前>/.config/autostart` | enabled=0。autostart に update-notifier.desktop(Hidden=true) |
-| Docker(rootless) | `sudo -u <名前> XDG_RUNTIME_DIR=/run/user/$(id -u <名前>) docker info --format '{{.SecurityOptions}}'` と、RDP の端末で `docker run --rm hello-world` | `rootless` を含む。hello-world が動く。`systemctl is-active docker` は inactive |
+| Docker(rootless) | `sudo -u <名前> XDG_RUNTIME_DIR=/run/user/$(id -u <名前>) docker info --format '{{.SecurityOptions}}'` と、RDP の端末で `docker run --rm hello-world`。`cat /etc/subuid /etc/subgid` | `rootless` を含む。hello-world が動く(just verify も利用者ごとに動かす。取得できなければ未検証)。`systemctl is-active docker` は inactive。subuid・subgid は利用者ごとに 65536 個以上で、範囲が重ならない |
 | SFTP(利用者) | 鍵を登録した人が `sftp <名前>@<ホスト>` と `ssh <名前>@<ホスト>` | SFTP は入れる。ssh のシェルは「This service allows sftp connections only.」で入れない |
+| Samba(env.yaml の samba を選んだときだけ) | 手元の Windows のエクスプローラーで `\\<ホスト>\<名前>` をネットワーク ドライブにつなぐ(資格情報を記憶する)。日本語の名前のフォルダーとファイル、数百 MB のファイルを置いて持ち帰る。手元を再起動して開きなおす。ホストで `sudo smbstatus -b`。ほかの人の `\\<ホスト>\<相手>` を開く。LAN の外から 445 番につなぐ | 自分のホームが開け、置いたものが持ち帰れる。再起動のあともそのまま開ける。置いたファイルに実行権が付かない(`git status` に mode の変更が出ない)。`smbstatus` の接続は SMB3 で暗号化されている。相手の共有は開けない。LAN の外からは届かない |
+| パスワードの変更(agent-host-passwd) | RDP の端末で `agent-host-passwd` | 新しいパスワードで RDP(`just verify-rdp <ホスト> --ask <名前>`)と、samba を選んだ台では Samba の両方に入れ、古いパスワードではどちらにも入れない。`just update` のあとも戻らない |
 | 開発用のポート | 手元の PC から `<ホスト>:<dev_ports のポート>` | 開発サーバーが見える(lan_cidrs の中からだけ) |
 | エディター | `code --version; nvim --version; zed --version`(選んだものだけ) | 入っている。VS Code は `apt-mark showhold` に code |
 | VS Code の拡張機能と日本語 | RDP の端末で `code --list-extensions --show-versions`。VS Code を開く | 72-editors.sh の VSCODE_EXTENSIONS(と clouds・vscode_extensions の分)が並ぶ。メニューが日本語(「ファイル」「編集」) |
 | Zed の拡張機能 | Zed を一度起動して閉じたあと `ls ~/.local/share/zed/extensions/installed` | 72-editors.sh の ZED_EXTENSIONS(と clouds・zed_extensions の分)が並ぶ |
 | Gitea CLI | RDP の端末で `tea --version` と `echo $GITEA_SERVER_URL` | 60-devtools.sh の版。gitea_url を書いたらその URL |
 | クラウドの CLI | RDP の端末で `aws --version; gcloud --version; az version`(選んだものだけ) | 63-clouds.sh の版。`echo $AWS_PAGER` は空 |
-| 開発の道具 | RDP の端末で `mise --version; uv --version; python --version; pnpm --version; ccmanager --version; ulimit -n` | それぞれ動く。python は Python 3。ulimit -n は 65536 |
+| ローカル LLM(env.yaml の llm を書いたときだけ) | RDP の端末で `claude-local -p '1+1 は?'`、`codex exec --profile local '1+1 は?'`、(opencode を選んでいれば)`opencode run -m agent-host-llm/<名前> '1+1 は?'`。local なら `ollama list` | どれも答えが返る。local では `llm.models` が並ぶ。`none` に戻して `just update` したら、`claude-local` がなく Ollama が止まっている |
+| VM(env.yaml の vm を選んだときだけ) | RDP の端末で `id -nG; ls -l /dev/kvm; qemu-system-x86_64 --version` | kvm に入っている(次のログインから)。QEMU が入っている。vm を外して `just update` したら kvm に入っていない |
+| 開発の道具 | RDP の端末で `mise --version; uv --version; python --version; pnpm --version; ccmanager --version; git flow version; ulimit -n` | それぞれ動く。git flow は 1.12.3(AVH)。python は Python 3。ulimit -n は 65536 |
+| Mermaid CLI | RDP の端末で `printf 'flowchart LR\n  A[開始] --> B[日本語のラベル]\n' >/tmp/t.mmd; for f in svg png pdf; do mmdc -i /tmp/t.mmd -o /tmp/t.$f; done` | 3 つとも出る。PNG・PDF の日本語が文字化けしない。sandbox のエラーが出ない |
 | エージェントへの説明 | `sudo cat /home/<名前>/.claude/CLAUDE.md` | 「このホストについて」が置かれ、「あなたは <名前> ユーザーで」になっている |
 | Orca のテレメトリ | RDP の端末で `echo $ORCA_TELEMETRY_DISABLED` | 1 |
 | サービスの最小化 | `systemctl list-units --type=service --state=running`、`command -v snap orca` | cups・avahi・ModemManager・bluetooth・root の containerd・rsyslog が動いていない。snap と(読み上げの)orca がない |
 | メモリ | `swapon --show; cat /proc/cmdline` | zram がある。crashkernel がない |
 | GPU による符号化 | `vainfo --display drm --device /dev/dri/renderD128 \| grep EncSlice`、RDP でつないだあと `journalctl -b _UID=$(id -u <名前>) \| grep HWAccel` | Intel・AMD は `VAProfileH264High` に `VAEntrypointEncSlice`(か `EncSliceLP`)があり、`[HWAccel.VAAPI] Successfully initialized` が出る。NVIDIA は `lsmod \| grep nvidia` と `ldconfig -p \| grep libnvidia-encode`。VM では対象外 |
-| Docker の通信 | RDP の端末で `docker run --rm alpine:3 wget -qO- http://example.com` | 取得できる(pasta) |
+| Docker の通信 | 利用者全員が、RDP の端末で `docker run --rm alpine:3 wget -qO- http://example.com` | 全員が取得できる(pasta。just verify は pasta の設定までを見る) |
 | UPS(ups を書いたとき) | ホストで `upsc <name>@localhost`(netclient なら `<name>@<server>`)。UPS の電源プラグを抜いて数十秒で挿しなおす | `ups.status` が `OL`。抜くと「停電: UPS のバッテリーで動いている」、挿すと「UPS: 電源が戻った」が届く。バッテリーが少なくなるまで待つと終了し、電源が戻ると起動する(usb のとき) |
 | ディスクの監視 | `systemctl is-enabled agent-host-diskcheck.timer` | enabled |
+| 性能の記録 | 手元の `just perf <ホスト>`、`just perf-bench <ホスト>`(飛んだら `--force`。CPU の少ない VM では、誰もつないでいないセッションの CPU の空回り #50 で飛ぶ)のあとにもう一度 `just perf <ホスト>` | sar と利用者ごとの値が出る(GPU は AMD のときだけ)。測定のあと「速さの測定」に値が出て、`/var/lib/agent-host/perf/bench-tmp` が残っていない |
 | 移行 | 書き出し → 消す → 取り込み(docs/manual-steps.md の 16。just backup → 消す → just restore) | 利用者全員のログインと ~/work、本人が変えた RDP のパスワードが戻る |
 | 各ツール | `node --version; codex --version; claude --version` | 60-devtools.sh に書いたバージョン |
 | 利用者に sudo がない | `id <名前>` | sudo グループに入っていない。ホームは 700(`stat -c %a /home/<名前>`) |

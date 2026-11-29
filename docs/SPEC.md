@@ -16,7 +16,7 @@
 |---|---|
 | OS | Ubuntu Desktop 26.04 LTS(GNOME のセッションは Wayland のみ。xrdp の Xorg のセッションでは GNOME が動かないため不採用) |
 | 言語・地域 | 日本語の環境向け。ロケール ja_JP.UTF-8、タイムゾーン Asia/Tokyo、日本語入力 fcitx5 の Mozc(autoinstall.yaml、76-desktop.sh、first-login で固定。IBus は使わない) |
-| ハードウェア | x86_64 の物理PC。メモリ 32GB 以上(利用者 1 人あたり、セッションに 0.5〜1GB とエージェント・ビルドの分)、NVMe SSD 推奨、有線 LAN。GPU は Intel の第 6 世代以降の内蔵 GPU か AMD を推奨(RDP の画面を GPU で符号化する) |
+| ハードウェア | x86_64 の物理PC。メモリ 32GB 以上(利用者 1 人あたり、セッションに 0.5〜1GB とエージェント・ビルドの分)、NVMe SSD 推奨、有線 LAN。GPU は Intel の第 6 世代以降の内蔵 GPU か AMD を推奨(RDP の画面を GPU で符号化する)。ローカル LLM をこのホストで動かす(env.yaml の `llm.mode: local`)なら、モデルと文脈の分のメモリを足し、NVIDIA の GPU を推奨 |
 | 画面 | 物理モニターなし運用。利用者ごとのセッションはヘッドレス(ダミープラグは要らない) |
 | ネットワーク | LAN。固定IP(または DHCP 予約) |
 | 遠隔操作 | GNOME のリモートデスクトップ(gnome-remote-desktop)の headless の RDP。利用者ごとにポートを分ける |
@@ -40,14 +40,14 @@ LAN の RDP クライアント → :<その人の port> → その人のデス�
 | ユーザー | 用途 | sudo | ログイン |
 |---|---|---|---|
 | `sysadmin` | OS 管理・更新 | あり | SSH 鍵認証のみ(パスワード認証は無効) |
-| 利用者(env.yaml の `users`。1 人以上) | Orca / Claude Code / Codex の実行 | なし | systemd が立てるヘッドレスのセッション(Linux のパスワードはロック)。RDP はその人の port と、その人の RDP の認証情報。SSH は SFTP 専用(env.yaml に鍵を書いた人だけ。シェルには入れない) |
+| 利用者(env.yaml の `users`。1 人以上) | Orca / Claude Code / Codex の実行 | なし | systemd が立てるヘッドレスのセッション(Linux のパスワードはロック)。RDP はその人の port と、その人の RDP の認証情報。SSH は SFTP 専用(env.yaml に鍵を書いた人だけ。シェルには入れない)。env.yaml の `samba` を選んだ台では、Samba で自分のホームだけを開ける(RDP と同じパスワード) |
 
-利用者は 1 人 1 つの Linux のユーザーで、ホームは 700。本人の各サービスのログイン(サブスクリプションを含む)を本人のホームに置き、ほかの利用者とは共有しない(サブスクリプションの共有を避ける)。利用者どうしを隔てるのは Linux のユーザーと、利用者ごとの RDP の認証情報(env.yaml の値は初回だけの仮のもので、本人が変える)。Claude Code・Codex の認証情報はホームの平文のファイルなので、sysadmin(root)は全員の分を読める。env.yaml から外した利用者は、ユーザーとホームを残したままログインを止める(期限切れ、`AllowUsers` から外す、セッション・linger・ufw のポートを止める)。
+利用者は 1 人 1 つの Linux のユーザーで、ホームは 700。本人の各サービスのログイン(サブスクリプションを含む)を本人のホームに置き、ほかの利用者とは共有しない(サブスクリプションの共有を避ける)。利用者どうしを隔てるのは Linux のユーザーと、利用者ごとの RDP の認証情報(env.yaml の値は初回だけの仮のもので、本人が変える)。Claude Code・Codex の認証情報はホームの平文のファイルなので、sysadmin(root)は全員の分を読める。env.yaml から外した利用者は、ユーザーとホームを残したままログインを止める(期限切れ、`AllowUsers` から外す、セッション・linger・ufw のポート・Samba のアカウントを止める)。
 
 ## 5. 機能要件
 
 ### 5.1 OS インストール(autoinstall)
-- ロケール `ja_JP.UTF-8`、タイムゾーン `Asia/Tokyo`(日本語入力・言語パック・日本語フォントは、インストーラーが入れないことがあったので 76-desktop.sh で入れる。日本語入力は fcitx5 と fcitx5-mozc にし、インストーラーが入れる ibus-mozc は消して、IBus のデーモン(user の `org.freedesktop.IBus.session.GNOME.service`)を全員で mask する。RDP の半角/全角キーが押しっぱなしで届くと、IBus の Mozc では gnome-shell がメモリを漏らしてホストが固まるため。#36・#21、docs/notes.md)
+- ロケール `ja_JP.UTF-8`、タイムゾーン `Asia/Tokyo`(日本語入力・言語パック・日本語フォントは、インストーラーが入れないことがあったので 76-desktop.sh で入れる。日本語入力は fcitx5 と fcitx5-mozc にし、インストーラーが入れる ibus-mozc と ibus は消し(ibus があると gnome-session が X11 のアプリの入力を IBus に向ける。#42)、IBus のデーモン(user の `org.freedesktop.IBus.session.GNOME.service`)を全員で mask する。RDP の半角/全角キーが押しっぱなしで届くと、IBus の Mozc では gnome-shell がメモリを漏らしてホストが固まるため。#36・#21、docs/notes.md)
 - キーボード配列は env.yaml の `keyboard_layout`(`us` / `jp`)で台ごとに決める。RDP ではキーの位置がそのまま送られ、ホスト側の配列で文字になるので、RDP で使う人のキーボードに合わせる
 - ストレージは LVM、ディスク全体を使用(`sizing-policy: all`。既定の scaled はボリュームグループの半分ほどを空けて残す。暗号化はしない。§8 参照)
 - ネットワークは env.yaml の `network` で、DHCP か固定 IP(アドレス、ゲートウェイ、DNS、検索ドメイン)を台ごとに決める。インストール中もこの設定で通信し、インストール後は NetworkManager が管理する
@@ -86,27 +86,31 @@ late-commands は同梱スクリプトを `/opt/agent-host` に置き、初回�
 - Zed の拡張機能:TOML、Dockerfile、Docker Compose、HTML、Make、SQL、env、Git Firefly(clouds を選んだら Terraform)を、設定の auto_install_extensions で次の起動時に入れる。Zed には版を指定する方法がないので、入ったときの最新にし、その後は auto_update_extensions で更新を止める。env.yaml の `zed_extensions` で追加できる
 - 追加の AI エージェント:env.yaml の `agents` で OpenCode / GitHub Copilot CLI / Antigravity CLI から選ぶ(Claude Code と Codex はいつも入れる)。版を固定し、自動更新を止める
 - クラウドの CLI:env.yaml の `clouds` で AWS CLI v2 / Google Cloud CLI / Azure CLI から選ぶ。版を固定し、利用状況の送信を止める。認証は短い時間だけ有効なログインと、権限を絞った開発用のアカウントで使う。Terraform・OpenTofu・kubectl・Helm などはホストに入れず、エージェントが mise で入れる
+- VM(任意。env.yaml の `vm`):エージェントがホストで `just vm-test` と `just win-vm`(Windows 11 の VM。手元の PC が Windows のときに当たることを確かめる)を回せるよう、QEMU/KVM と UEFI のファームウェア(OVMF。Secure Boot の版も)、TPM のエミュレーター(swtpm)を入れ、利用者を kvm に入れる。選ばなくなったら kvm から外す。VM 1 台でメモリ 4GB ほどを使うので、既定は入れない
+- Samba(任意。env.yaml の `samba`):利用者が手元のエクスプローラーで `\\<ホスト>\<利用者>` をネットワーク ドライブにつなぎ、自分のホームのファイルをやり取りできるようにする(45-samba.sh。#76)。共有は本人のホーム全体(`[homes]`、`valid users = %S`、一覧に出さない)。SMB3 だけ・暗号化は必須・445 番だけ(NetBIOS と nmbd は使わない)・印刷と guest なし・利用者が共有を足せない。5 回続けて間違えたら 10 分止める。パスワードは、Samba のアカウントがまだないときだけ `rdp.initial_password` を入れ、本人が `agent-host-passwd` で RDP と一緒に変える。外した利用者のアカウントは止める。選ばなくなったら smbd を止める(パッケージとアカウントは残す)。Samba は Ubuntu の apt から入れ、版を固定しない(LAN に開けるので、セキュリティ更新を unattended-upgrades で受ける)
+- ローカル LLM(任意。env.yaml の `llm`):`local` はこのホストで Ollama(版を固定。127.0.0.1:11434 だけで待ち受け、ollama.com のクラウドの機能は止める。メモリの上限は半分、CPU と I/O は利用者のセッションを優先)を動かし、`llm.models` を取得する(まだないものだけ。その後は更新しない)。`remote` は LAN の Ollama のサーバーにつなぐ設定だけを置く。どちらもエージェントの既定は変えず、Claude Code は `claude-local`、Codex は `codex --profile local`、OpenCode はモデル `agent-host-llm/<名前>` で使う。`none` に戻すと Ollama を止め、エージェントの設定から外す(取得したモデルは消さない)
 - 通知:Claude Code の hooks(承認待ち・入力待ち・API のエラー)と Codex の notify(完了)から `agent-notify` を呼び、env.yaml の `notify` の Slack(Incoming Webhook)と IP Messenger(LAN 内の UDP)に送る。承認待ちとエラーは両方、完了は Slack だけ。本文の頭は `[ホスト名/利用者名]`
 - スマホからの操作は Claude Code の Remote Control を使う(手作業。docs/manual-steps.md)
 - UPS(任意。env.yaml の `ups`):NUT で見る。`usb` はこの PC につないだ UPS をドライバーで読み(upsd は 127.0.0.1 だけ)、`netclient` はほかの機器の NUT サーバーを見る。バッテリーが少なくなるか、NUT サーバーが終了を指示したら正しく終了する。`usb` では終了の最後に UPS の出力を止め、電源が戻ったら UPS が出力を戻し、BIOS の「電源が戻ったら起動」で起動する(そのあとは利用者ごとのセッションと RDP まで人手なしで戻る)。停電・復電・まもなく終了などを `agent-notify` で知らせる
+- 性能の記録:システム全体の負荷は sysstat(sar。28 日残す)、sar にない値(AMD の GPU、利用者ごとの cgroup、gnome-shell のメモリ)は 5 分ごとのタイマーで `/var/lib/agent-host/perf/` に記録する(35 日残す)。週 1 回、ホストが空いているときに CPU・メモリ・ディスクの速さを sysbench と fio で測り、BIOS・メモリの速度・ディスクなどの条件と一緒に残す(毎晩 04:30 ごろに、直近の成功から 7 日以上経っていて空いていれば測り、忙しければ翌晩に回す)。`just perf`(ホストでは `agent-host-perf report`。sudo は要らない)でまとめて見る。しきい値での判定や通知はしない
 - IP Messenger の通知先は、ユーザー名・PC 名・ニックネームか IP で指定する。名前は送るたびに LAN へブロードキャストして探す(DHCP で IP が変わっても届く)
-- サービスは最小限にする:印刷、avahi、ModemManager、Bluetooth、root の containerd、rsyslog などを mask する。Canonical への利用状況の送信(ubuntu-insights)と定期の取得を止める。利用者のセッションのファイルの索引作り、予定表、Xwayland の常時起動などを止める。snap と snapd(apt でも入らないように止める)、kdump、使わないパッケージ(画面の読み上げ・点字、印刷のドライバー、sssd、VPN・モデム、Bluetooth、中国語の入力、whoopsie・apport・ubuntu-report・ubuntu-insights)を消す。cups 本体はデスクトップのまとめの必須なので、消さずに止める
+- サービスは最小限にする:印刷、avahi、ModemManager、Bluetooth、root の containerd、rsyslog などを mask する。Canonical への利用状況の送信(ubuntu-insights)と定期の取得を止める。利用者のセッションのファイルの索引作り、予定表と、使わない gnome-settings-daemon(アクセシビリティ、色、時刻、ディスクの警告、機内モード、スクリーンセーバーの口、共有、音、USB の保護、ペンタブレット)を止め、Ubuntu が既定で有効にする拡張機能のうちデスクトップのアイコン・タイル配置・snap とウェブの検索を止める。Ubuntu Pro の APT News と ESM の取得を止め、Chrome は窓を閉じたら後ろに残さない。journald の記録は 1GB まで。snap と snapd(apt でも入らないように止める)、kdump、使わないパッケージ(画面の読み上げ・点字、印刷のドライバー、sssd、VPN・モデム、Bluetooth、中国語の入力、whoopsie・apport・ubuntu-report・ubuntu-insights、ソフトウェアセンター向けの appstream・packagekit)を消す。cups 本体はデスクトップのまとめの必須なので、消さずに止める
 - 資源の最適化:zram(メモリの半分。vm.swappiness 180、vm.page-cluster 0)、電源のプロファイル performance(ない機種では balanced のまま)、RDP の画面の符号化を GPU に任せる(gnome-remote-desktop の Vulkan と VA-API による H.264。Intel は VA-API の full 版、AMD は Mesa、NVIDIA はインストールの中でプロプライエタリ ドライバーを入れて NVENC)、Docker の通信は pasta・ログは 10MB×3・週 1 回の掃除、ディスクの使用率 85% 超を通知、GRUB の待ちを 5 秒、起動画面(splash)を出さない、構成の最後に apt のキャッシュと古いダウンロードを消す
 - デスクトップ:端末は Xfce Terminal(右クリックで貼り付け、選択でコピー)、Caps Lock は無効(caps:none)、クリップボードの履歴は Clipboard Indicator、PDF は Atril(既定のアプリ)、スクリーンショットに Ctrl+Shift+Alt+S、アニメーションなし、壁紙は env.yaml の desktop_color の単色、Dock を絞る、Chrome の利用統計・パスワードの保存を止める
-- 移行:agent-host-backup / agent-host-restore で、ホストの身元・利用者全員のログインと設定・~/work を移す(ホームの分は書き出しも取り込みも利用者の権限で行う。取り込みはこのホストの users にいる名前の分だけ。RDP の認証情報もホームごと移る)(ツールの本体、Docker のイメージ、Chrome のプロファイルは移さない。~/work からは実際に見つけた node_modules・__pycache__・.venv だけを除き、名前だけでは除かない)
+- 移行:agent-host-backup / agent-host-restore で、ホストの身元・利用者全員のログインと設定・~/work を移す(ホームの分は書き出しも取り込みも利用者の権限で行う。取り込みはこのホストの users にいる名前の分だけ。RDP の認証情報もホームごと移る。Samba のパスワードは利用者ごとの NT ハッシュだけを移す)(ツールの本体、Docker のイメージ、Chrome のプロファイルは移さない。~/work からは実際に見つけた node_modules・__pycache__・.venv だけを除き、名前だけでは除かない)
 - SSH:パスワード認証無効、root ログイン無効
 - SSH に入れるのは sysadmin と今の利用者だけ(`AllowUsers`)
-- ufw:SSH(22)と利用者ごとの RDP のポート(外した人の分は消す)、`dev_ports`、IP Messenger を使うときの UDP 2425 を LAN(`lan_cidrs`)だけ許可、それ以外は拒否
+- ufw:SSH(22)と利用者ごとの RDP のポート(外した人の分は消す)、`dev_ports`、IP Messenger を使うときの UDP 2425、`samba` を選んだ台の 445(選ばなくなったら消す)を LAN(`lan_cidrs`)だけ許可、それ以外は拒否
 - unattended-upgrades:セキュリティ更新と Google Chrome のみ、自動再起動しない
-- 開発ツール:git、Node.js(LTS)、Claude Code、Codex(`@openai/codex`)、GitHub CLI(`gh`)、Gitea CLI(`tea`。env.yaml の `gitea_url` を tea のログインの既定の接続先にし、エージェント向けの説明にも載せる)、uv、mise、CCManager、corepack(pnpm / yarn)、build-essential、python3-dev、python3-venv、python3-pip、python-is-python3(`python` を python3 にする)、pkg-config、libssl-dev、ripgrep、fd-find、jq、tree、htop、tmux、sqlite3、shellcheck、zip、unzip、wget、rsync、git-lfs、wl-clipboard、dnsutils、netcat-openbsd
+- 開発ツール:git、Node.js(LTS)、Claude Code、Codex(`@openai/codex`)、GitHub CLI(`gh`)、Gitea CLI(`tea`。env.yaml の `gitea_url` を tea のログインの既定の接続先にし、エージェント向けの説明にも載せる)、uv、mise、CCManager、Mermaid CLI(`mmdc`。puppeteer も版を固定し、ブラウザは Google Chrome を使う)、corepack(pnpm / yarn)、build-essential、python3-dev、python3-venv、python3-pip、python-is-python3(`python` を python3 にする)、pkg-config、libssl-dev、ripgrep、fd-find、jq、tree、htop、tmux、sqlite3、shellcheck、zip、unzip、wget、rsync、git-lfs、git-flow(AVH 版)、wl-clipboard、dnsutils、netcat-openbsd
 - Docker:公式 apt リポジトリから導入し、利用者ごとの rootless Docker にする(linger で再起動後も自動で起動)。root で動く通常のデーモンは止める。利用者を docker グループに入れると実質 root になるので入れない
-- Orca:公式 .deb を導入し、利用者ごとの `~/.config/autostart/orca.desktop` で自動起動
+- Orca:公式 .deb を導入し、利用者ごとの `~/.config/autostart/orca.desktop` で自動起動(X11(Xwayland)で起動する。Wayland では、一度も RDP でつないでいないセッションで gnome-shell と CPU を使い続けた。#50)
 - Google Chrome:公式 apt リポジトリから導入し、利用者の既定のブラウザにする。最新版しか配布されないので固定せず、unattended-upgrades で自動更新する
 - Node.js、npm パッケージ、Claude Code、Orca、GitHub CLI、Gitea CLI、Docker、uv、mise、VS Code とその拡張機能、Zed、クラウドの CLI、Clipboard Indicator はバージョンを固定する(勝手に上がらないように)
 
 ### 5.3 手作業(初回のみ。docs/manual-steps.md に手順化する)
 1. BIOS:Restore on AC Power Loss を Power On に
-2. (利用者ごと)最初の RDP で、自分の RDP のパスワードを変える(`grdctl --headless rdp set-credentials` のあと、RDP のデーモンを再起動する)
+2. (利用者ごと)最初の RDP で、自分の RDP のパスワード(`samba` を選んだ台では Samba も)を `agent-host-passwd` で変える(RDP のデーモンも再起動する)
 3. (利用者ごと、以下同じ)Claude Code のログイン
 4. Codex のログイン(`codex login --device-auth`。事前に ChatGPT のセキュリティ設定でデバイスコード認証を有効化)
 5. Orca 初回起動、`~/.claude` / `~/.codex` 設定の取り込み、利用統計と更新の通知をオフ
@@ -149,6 +153,8 @@ late-commands は同梱スクリプトを `/opt/agent-host` に置き、初回�
 | GDM の「リモートログイン」は使わない | ログインするまでセッションと Orca が動かず、再起動のあとに人手が要る |
 | 利用者のキーリングを空パスワードに | パスワードなしで立てるセッションではキーリングが開かず、アプリが新しいキーリングのパスワードを聞いてくるため。中身はホームの 700 だけで守られる(sysadmin は読める) |
 | RDP のパスワードは仮の値を入れ、本人が変える | env.yaml の値は ISO と構成リポジトリの管理者に見える。利用者どうしを隔てる実質の境界なので、本人だけが知る値にする |
+| ファイルのやり取りに Samba を足す(env.yaml の `samba`。SFTP は残す) | SFTP は鍵の登録に管理者が要り、手元に WinSCP などを入れる。Samba はエクスプローラーからそのまま開け、鍵も要らない。共有は `~/work` の外(Chrome のダウンロードなど)も持ち帰れるようホーム全体にし、届く範囲は SFTP と同じ。445 番と常駐の smbd は使う台だけに増やす。RDP のクリップボード・ドライブのリダイレクト、LocalSend・Syncthing を選ばなかった理由は #76 |
+| Samba のパスワードは RDP と同じ 1 つにし、一緒に変える(`agent-host-passwd`) | 覚えるのが 1 つで済み、管理者の知っている仮のパスワードが片方にだけ残らない |
 | RDP のポートは利用者に固定する(env.yaml で必須) | 並び順で決めると、利用者を外したり並べ替えたりしたときに、残った人の接続先が変わる |
 | sudo のない専用ユーザーと rootless Docker(docker グループは使わない) | docker グループに入れると実質 root と同じになる |
 | ホームはローカルのディスク(NFS は使わない) | NFS が見えないとセッションが立たない。rootless Docker の置き場や各ツールの SQLite が NFS の上では崩れる |
@@ -164,6 +170,7 @@ late-commands は同梱スクリプトを `/opt/agent-host` に置き、初回�
 - [済] Orca .deb の入手 URL とバージョン固定・自動更新停止の方法
 - [済] Claude Code の Linux 上での推奨インストール方法(公式の apt リポジトリ)
 - [対象外] LAN の外からの接続方式(VPN など)は、使う組織の方針に任せる
+- [未確認] ローカル LLM(env.yaml の `llm`):VM での通し、Claude Code が Ollama の Anthropic 互換の API で動くか、Intel・AMD の内蔵 GPU での推論、remote のサーバーが Ollama 以外のとき(notes.md)
 
 ## 10. 対象外
 - Orca / Claude Code / Codex の利用ルール。誰に使わせるか(アカウントは利用者ごとに分けるが、誰を利用者にするかは対象外)

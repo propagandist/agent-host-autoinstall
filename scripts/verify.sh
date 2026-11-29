@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # ホストが仕様どおりに構成されているかを、機械的に確かめる(読むだけで、何も変えない)。
+# 例外は利用者ごとの rootless Docker で hello-world を動かすこと(手元になければ取得し、終わったら消して戻す)。
 # 固定した版は、このホストの /opt/agent-host/post-install/ に書いてある値と比べる(入れた版と、入れるはずの版が合っているか)。
 # env.yaml の選択(editors・agents・clouds など)は /opt/agent-host/env.sh から、利用者ごとの値は users/<名前>.env から読む。
 # 利用者(env.yaml の users)ごとの検査は、1 人ずつ「利用者 <名前>」の節に出る。
@@ -86,6 +87,8 @@ as_agent() {
         DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" "$@")
 }
 gset() { as_agent gsettings get "$@" 2>/dev/null || true; }
+# 利用者の rootless Docker に聞く(取得が止まっても verify が止まらないよう、2 分で打ち切る)
+docker_as() { as_agent env DOCKER_HOST="unix://$runtime_dir/docker.sock" timeout 120 docker "$@"; }
 
 section "構成"
 check "構成が完了している(/var/lib/agent-host/provisioned)" test -f /var/lib/agent-host/provisioned
@@ -161,10 +164,18 @@ if grep -qE 'crashkernel=|(^| )splash( |$)' /proc/cmdline; then
     printf '  - 動いているカーネルの引数に crashkernel か splash が残っている(再起動で反映される)\n'
 fi
 for unit in cups.service avahi-daemon.service ModemManager.service bluetooth.service rsyslog.service syslog.socket \
-    motd-news.timer fwupd-refresh.timer; do
+    motd-news.timer fwupd-refresh.timer apt-news.service esm-cache.service; do
     state="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
     case "$state" in masked | "" | not-found) ok "$unit は止めている(${state:-なし})" ;; *) ng "$unit は止めている" "$state" ;; esac
 done
+for pkg in appstream packagekit; do
+    check "$pkg がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' $pkg 2>/dev/null | grep -q '^ii'"
+done
+for plugin in A11ySettings Color Datetime Housekeeping Rfkill ScreensaverProxy Sharing Sound UsbProtection; do
+    eq "利用者のセッションで gsd の $plugin を動かさない" \
+        "$(systemctl --global is-enabled "org.gnome.SettingsDaemon.$plugin.service" 2>/dev/null || true)" masked
+done
+check "journald の記録の上限(1GB)" grep -qx 'SystemMaxUse=1G' /etc/systemd/journald.conf.d/60-agent-host.conf
 check "zram のスワップがある" bash -c "swapon --show=NAME --noheadings | grep -q zram"
 eq "スワップの積極さ(vm.swappiness)" "$(sysctl -n vm.swappiness)" 180
 eq "スワップの先読み(vm.page-cluster)" "$(sysctl -n vm.page-cluster)" 0
@@ -179,14 +190,21 @@ cmd_ver "Node.js" "v$(pin NODE_VERSION)" node --version
 pkg_pinned claude-code "$(pin CLAUDE_CODE_VERSION)"
 cmd_ver "Codex" "$(pin CODEX_VERSION)" codex --version
 cmd_ver "CCManager" "$(pin CCMANAGER_VERSION)" ccmanager --version
+cmd_ver "Mermaid CLI(mmdc)" "$(pin MERMAID_CLI_VERSION)" mmdc --version
+eq "puppeteer(Mermaid CLI が使う) $(pin PUPPETEER_VERSION)" \
+    "$(node -p "require('/opt/mermaid-cli-$(pin MERMAID_CLI_VERSION)/node_modules/puppeteer/package.json').version" 2>/dev/null || true)" \
+    "$(pin PUPPETEER_VERSION)"
 pkg_pinned gh "$(pin GH_VERSION)"
 cmd_ver "Gitea CLI(tea)" "$(pin TEA_VERSION)" tea --version
 cmd_ver "uv" "$(pin UV_VERSION)" uv --version
 cmd_ver "mise" "$(pin MISE_VERSION)" mise --version
+check "git-flow が入っている" installed git-flow
 check "python が python3 を指す" test "$(readlink -f /usr/bin/python)" = "$(readlink -f /usr/bin/python3)"
 pkg_pinned orca-ide "$(pin ORCA_VERSION)"
 check "Google Chrome が入っている" installed google-chrome-stable
 check "Chrome のポリシー" test -f /etc/opt/chrome/policies/managed/agent-host.json
+check "Chrome は窓を閉じたら後ろに残らない(ポリシー)" \
+    grep -q '"BackgroundModeEnabled": false' /etc/opt/chrome/policies/managed/agent-host.json
 check "Xfce Terminal が入っている" installed xfce4-terminal
 check "Atril が入っている" installed atril
 npm_ver() { node -p "require('$(npm root -g)/$1/package.json').version" 2>/dev/null || true; }
@@ -198,6 +216,87 @@ selected "${AH_CLOUDS:-}" aws && cmd_ver "AWS CLI" "aws-cli/$(pin AWSCLI_VERSION
 selected "${AH_CLOUDS:-}" gcp && pkg_pinned google-cloud-cli "$(pin GCLOUD_VERSION)"
 selected "${AH_CLOUDS:-}" azure && pkg_pinned azure-cli "$(pin AZURE_CLI_VERSION)"
 
+section "VM(env.yaml の vm: $([ "${AH_VM:-0}" = 1 ] && echo true || echo false))"
+in_kvm() { id -nG "$1" 2>/dev/null | tr ' ' '\n' | grep -qx kvm; }
+not_in_kvm() { ! in_kvm "$1"; }
+if [ "${AH_VM:-0}" = 1 ]; then
+    for pkg in qemu-system-x86 qemu-utils ovmf-generic util-linux-extra swtpm; do check "$pkg が入っている" installed "$pkg"; done
+    check "UEFI のファームウェア(OVMF_CODE_4M.fd・OVMF_VARS_4M.fd)がある" \
+        test -f /usr/share/OVMF/OVMF_CODE_4M.fd -a -f /usr/share/OVMF/OVMF_VARS_4M.fd
+    check "Secure Boot の UEFI のファームウェア(OVMF_CODE_4M.secboot.fd・OVMF_VARS_4M.ms.fd)がある" \
+        test -f /usr/share/OVMF/OVMF_CODE_4M.secboot.fd -a -f /usr/share/OVMF/OVMF_VARS_4M.ms.fd
+    for u in $AH_USERS; do check "$u が kvm に入っている" in_kvm "$u"; done
+else
+    for u in $AH_USERS; do check "$u が kvm に入っていない" not_in_kvm "$u"; done
+fi
+
+section "Samba(env.yaml の samba: $([ "${AH_SAMBA:-0}" = 1 ] && echo true || echo false))"
+# smb.conf の値(testparm で、既定の値も含めて読む)。<名前> [<共有>]
+smbparm() { testparm -s ${2:+--section-name="$2"} --parameter-name="$1" 2>/dev/null; }
+samba_has() { command -v pdbedit >/dev/null && pdbedit -L -u "$1" >/dev/null 2>&1; }
+samba_disabled() { pdbedit -v -u "$1" 2>/dev/null | grep -q '^Account Flags:.*\[[^]]*D'; }
+samba_enabled() { samba_has "$1" && ! samba_disabled "$1"; }
+samba_off() { ! samba_enabled "$1"; }
+samba_policy() { pdbedit -P "$1" 2>/dev/null | sed -n 's/.*value is: *//p'; }
+if [ "${AH_SAMBA:-0}" = 1 ]; then
+    check "smbd が動いている" systemctl is-active smbd.service
+    check "smbd が起動のときに立つ" systemctl is-enabled smbd.service
+    check "nmbd(NetBIOS)が動いていない" bash -c "! systemctl is-active --quiet nmbd.service"
+    eq "SMB3 だけ(server min protocol)" "$(smbparm 'server min protocol')" SMB3
+    eq "暗号化が必須(server smb encrypt)" "$(smbparm 'server smb encrypt')" required
+    eq "NetBIOS を使わない" "$(smbparm 'disable netbios')" Yes
+    eq "445 番だけで待ち受ける" "$(smbparm 'smb ports')" 445
+    eq "印刷を止めている" "$(smbparm 'load printers')" No
+    eq "guest に替えない(map to guest)" "$(smbparm 'map to guest')" Never
+    eq "名前なしでは何も見せない(restrict anonymous)" "$(smbparm 'restrict anonymous')" 2
+    eq "利用者が共有を足せない(usershare max shares)" "$(smbparm 'usershare max shares')" 0
+    eq "ホームの共有は本人だけ(valid users)" "$(smbparm 'valid users' homes)" "%S"
+    eq "ホームの共有を一覧に出さない" "$(smbparm browseable homes)" No
+    eq "ホームの共有は guest なし" "$(smbparm 'guest ok' homes)" No
+    eq "共有の外を指すリンクをたどらない(wide links)" "$(smbparm 'wide links' homes)" No
+    eq "Windows から置いたファイルに実行権を付けない(map archive)" "$(smbparm 'map archive' homes)" No
+    eq "5 回続けて間違えたら止める" "$(samba_policy 'bad lockout attempt')" 5
+    eq "止めるのは 10 分" "$(samba_policy 'lockout duration')" 10
+    check "445 番を待ち受けている" timeout 3 bash -c "</dev/tcp/127.0.0.1/445"
+    check "ufw で 445 を lan_cidrs に開けている" bash -c "ufw status | grep -E '^445/tcp ' | grep -q 'agent-host-samba'"
+    for u in $AH_USERS; do check "$u の Samba のアカウントがあって有効" samba_enabled "$u"; done
+else
+    check "smbd が動いていない" bash -c "! systemctl is-active --quiet smbd.service"
+    check "ufw で 445 を開けていない" bash -c "! ufw status | grep -qE '^445/tcp '"
+fi
+check "パスワードを変える agent-host-passwd がある" test -x /usr/local/bin/agent-host-passwd
+
+section "ローカル LLM(env.yaml の llm: ${AH_LLM_MODE:-none})"
+ollama_unit=agent-host-ollama.service
+case "${AH_LLM_MODE:-none}" in
+none)
+    eq "Ollama が動いていない" "$(systemctl is-active "$ollama_unit" 2>/dev/null || true)" inactive
+    check "claude-local を置いていない" test ! -e /usr/local/bin/claude-local
+    ;;
+local | remote)
+    if [ "$AH_LLM_MODE" = local ]; then
+        check "Ollama が動いている" systemctl is-active "$ollama_unit"
+        check "Ollama が起動のときに立つ" systemctl is-enabled "$ollama_unit"
+        cmd_ver "Ollama" "$(pin OLLAMA_VERSION)" env HOME="${HOME:-/root}" ollama --version
+        check "Ollama は 127.0.0.1:11434 だけで待ち受ける" bash -c "ss -tlnH | awk '{print \$4}' | grep -qx '127.0.0.1:11434' && ! ss -tlnH | awk '{print \$4}' | grep -qE '^(0\\.0\\.0\\.0|\\*|\\[::\\]):11434\$'"
+        eq "文脈の長さが env.yaml と同じ" "$(sed -n 's/^OLLAMA_CONTEXT_LENGTH=//p' /etc/agent-host/ollama.env 2>/dev/null)" "${AH_LLM_CONTEXT_LENGTH:-}"
+        have_models="$(HOME="${HOME:-/root}" OLLAMA_HOST=127.0.0.1:11434 ollama list 2>/dev/null | awk 'NR > 1 {print $1}')"
+        for m in $AH_LLM_MODELS; do
+            # タグを書かなければ :latest として入る
+            [[ "$m" == *:* ]] && want="$m" || want="$m:latest"
+            check "モデル $m がある" grep -qx -- "$want" <<<"$have_models"
+        done
+    else
+        eq "このホストの Ollama は動いていない(remote)" "$(systemctl is-active "$ollama_unit" 2>/dev/null || true)" inactive
+    fi
+    llm_auth=()
+    [ -z "${AH_LLM_API_KEY:-}" ] || llm_auth=(-H "Authorization: Bearer $AH_LLM_API_KEY")
+    check "LLM のサーバー($AH_LLM_URL)が応える" curl -fsS --noproxy 127.0.0.1 -m 10 "${llm_auth[@]}" "$AH_LLM_URL/api/version"
+    check "claude-local がある" test -x /usr/local/bin/claude-local
+    eq "接続先は root と利用者だけが読める" "$(stat -c '%a %U:%G' /etc/agent-host/llm.env 2>/dev/null)" "640 root:$AH_USERS_GROUP"
+    ;;
+esac
+
 section "Docker(rootless)"
 for pkg in docker-ce docker-ce-cli docker-ce-rootless-extras; do pkg_pinned "$pkg" "$(pin DOCKER_VERSION)"; done
 pkg_pinned containerd.io "$(pin CONTAINERD_VERSION)"
@@ -205,6 +304,19 @@ pkg_pinned docker-buildx-plugin "$(pin BUILDX_VERSION)"
 pkg_pinned docker-compose-plugin "$(pin COMPOSE_VERSION)"
 eq "root の Docker は止めている" "$(systemctl is-active docker.service 2>/dev/null || true)" inactive
 check "root の Docker のソケットがない" test ! -e /var/run/docker.sock
+check "passt(rootless Docker の通信の中継 pasta)が入っている" installed passt
+# subuid/subgid: 利用者ごとに 65536 個以上あり、ファイルの中の範囲どうしが重ならない(useradd が割り当てる。65-docker.sh)
+for f in /etc/subuid /etc/subgid; do
+    bad="$(awk -F: -v users="$AH_USERS" '
+        BEGIN { n = split(users, u, " "); for (i = 1; i <= n; i++) want[u[i]] = 1 }
+        NF >= 3 { m++; name[m] = $1; lo[m] = $2; hi[m] = $2 + $3; if (($1 in want) && $3 >= 65536) enough[$1] = 1 }
+        END {
+            for (i = 1; i <= m; i++) for (j = i + 1; j <= m; j++)
+                if (lo[i] < hi[j] && lo[j] < hi[i]) printf "%s と %s が重なる ", name[i], name[j]
+            for (x in want) if (!(x in enough)) printf "%s の行がないか 65536 個に足りない ", x
+        }' "$f" 2>&1 || true)"
+    eq "$f の範囲が利用者ごとに 65536 個以上で、重ならない" "${bad% }" ""
+done
 
 section "GPU(RDP の画面の符号化)"
 check "vainfo が入っている" installed vainfo
@@ -249,6 +361,8 @@ for pkg in fcitx5 fcitx5-mozc mozc-utils-gui language-pack-ja language-pack-gnom
 done
 # IBus の Mozc は、RDP の半角/全角の押しっぱなしで gnome-shell を漏らす(docs/notes.md)。日本語入力は fcitx5
 check "ibus-mozc がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' ibus-mozc 2>/dev/null | grep -q '^ii'"
+# ibus があると、gnome-session が XMODIFIERS=@im=ibus を入れ、ibus-x11 が利用者ごとに起動する(#42)
+check "ibus がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' ibus 2>/dev/null | grep -q '^ii'"
 eq "IBus のデーモンを立てない(user のユニットを mask)" \
     "$(systemctl --global is-enabled org.freedesktop.IBus.session.GNOME.service 2>/dev/null || true)" masked
 eq "セッションが立つたびに fcitx5 を起動する" \
@@ -302,6 +416,23 @@ check "通知のスクリプト" test -x /usr/local/bin/agent-notify
 eq "通知の設定は root と利用者だけが読める" "$(stat -c '%a %U:%G' /etc/agent-host/notify.env 2>/dev/null)" "640 root:$AH_USERS_GROUP"
 check "ディスクの残りの監視のタイマー" systemctl is-active agent-host-diskcheck.timer
 check "移行のスクリプト" test -x /usr/local/sbin/agent-host-backup
+
+section "性能の記録"
+check "sysstat の記録のタイマー" systemctl is-active sysstat-collect.timer
+eq "sar の記録を残す日数" "$(sed -n 's/^HISTORY=//p' /etc/sysstat/sysstat 2>/dev/null)" 28
+check "負荷の記録のスクリプト" test -x /usr/local/bin/agent-host-perf
+check "負荷の記録のタイマー" systemctl is-active agent-host-perf-sample.timer
+check "速さの測定のタイマー" systemctl is-active agent-host-perf-bench.timer
+check "fio と sysbench" bash -c 'command -v fio && command -v sysbench'
+eq "記録の場所は利用者も読める" "$(stat -c '%a' /var/lib/agent-host/perf 2>/dev/null)" 755
+# 起動の直後は、まだタイマーが動いていないことがある
+if [ "$(cut -d. -f1 /proc/uptime)" -lt 900 ]; then
+    ok "直近の記録(起動から 15 分たっていないので見ない)"
+else
+    check "直近の sar の記録(15 分以内)" bash -c "find /var/log/sysstat -name 'sa[0-9][0-9]' -mmin -15 | grep -q ."
+    check "直近の負荷の記録(15 分以内)" bash -c "find /var/lib/agent-host/perf -name 'samples-*.jsonl' -mmin -15 | grep -q ."
+fi
+check "負荷の記録を読める(agent-host-perf report)" /usr/local/bin/agent-host-perf report --json
 eq "root の containerd は止めている" "$(systemctl is-enabled containerd.service 2>/dev/null || true)" masked
 if [ -f /etc/default/apport ]; then
     check "apport(クラッシュの報告)が無効" grep -q '^enabled=0' /etc/default/apport
@@ -331,6 +462,12 @@ user_checks() {
     eq "画面のロックが無効" "$(gset org.gnome.desktop.screensaver lock-enabled)" false
     eq "ロックの操作もできない" "$(gset org.gnome.desktop.lockdown disable-lock-screen)" true
     eq "アイドルで画面を消さない" "$(gset org.gnome.desktop.session idle-delay)" "uint32 0"
+    disabled_ext="$(gset org.gnome.shell disabled-extensions)"
+    if [[ "$disabled_ext" == *"'ding@rastersoft.com'"* && "$disabled_ext" == *"'snapd-search-provider@canonical.com'"* ]]; then
+        ok "使わない拡張機能(デスクトップのアイコン、snap の検索など)を止めている"
+    else
+        ng "使わない拡張機能(デスクトップのアイコン、snap の検索など)を止めている" "disabled-extensions=$disabled_ext"
+    fi
     eq "壁紙の色が env.yaml と同じ" "$(gset org.gnome.desktop.background primary-color)" "'${AH_DESKTOP_COLOR:-#4a4a4a}'"
     check "壁紙の色と Dock を入れる自動起動" test -f "$AGENT_HOME/.config/autostart/agent-host-desktop.desktop"
     check "空パスワードのログインキーリングがある" test -f "$AGENT_HOME/.local/share/keyrings/login.keyring"
@@ -357,15 +494,32 @@ user_checks() {
 
     # アプリ
     check "Orca の自動起動" test -f "$AGENT_HOME/.config/autostart/orca.desktop"
+    # Wayland だと、つないでいないセッションで gnome-shell と CPU を使い続ける(#50)
+    check "Orca を X11 で起動する" grep -qx 'Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11' \
+        "$AGENT_HOME/.config/autostart/orca.desktop"
     check "既定のブラウザが Chrome" grep -q 'x-scheme-handler/https=google-chrome.desktop' "$AGENT_HOME/.config/mimeapps.list"
     check "PDF の既定のアプリが Atril" grep -q '^application/pdf=atril.desktop' "$AGENT_HOME/.config/mimeapps.list"
 
     # Docker(rootless)
     check "Docker(rootless)が動いている" as_agent systemctl --user is-active docker.service
     check "Docker の掃除のタイマー" as_agent systemctl --user is-active docker-prune.timer
-    local dinfo
-    dinfo="$(as_agent env DOCKER_HOST="unix://$runtime_dir/docker.sock" docker info --format '{{.SecurityOptions}}' 2>&1 || true)"
+    if as_agent systemctl --user show docker.service -p Environment 2>/dev/null | grep -q 'DOCKERD_ROOTLESS_ROOTLESSKIT_NET=pasta'; then
+        ok "Docker の通信を pasta で中継する(drop-in が効いている)"
+    else
+        ng "Docker の通信を pasta で中継する(drop-in が効いている)" "docker.service の Environment に DOCKERD_ROOTLESS_ROOTLESSKIT_NET=pasta がない"
+    fi
+    local dinfo had_image=0
+    dinfo="$(docker_as info --format '{{.SecurityOptions}}' 2>&1 || true)"
     if [[ "$dinfo" == *rootless* ]]; then ok "docker が rootless で応える"; else ng "docker が rootless で応える" "$dinfo"; fi
+    # コンテナが動く。hello-world が手元になければ取得し(デーモンの取得も pasta を通る)、取得できなければ未検証とする。
+    # 取得したものは終わったら消して、利用者のイメージを変えない
+    docker_as image inspect hello-world >/dev/null 2>&1 && had_image=1
+    if [ "$had_image" = 1 ] || docker_as pull -q hello-world >/dev/null 2>&1; then
+        check "コンテナが動く(hello-world)" docker_as run --rm --pull never hello-world
+        [ "$had_image" = 1 ] || docker_as image rm hello-world >/dev/null 2>&1 || true
+    else
+        printf '  - コンテナが動くかは未検証(hello-world を取得できない。docker login・プロキシ・Docker Hub の回数の制限を確かめる)\n'
+    fi
 
     # 日本語入力(fcitx5 と Mozc。GNOME の入力ソースは配列だけで、切り替えは fcitx5 の Ctrl+Space)
     local sources
@@ -455,6 +609,21 @@ user_checks() {
         check "${notes#"$AGENT_HOME"/} がある" grep -q 'agent-host-autoinstall' "$notes"
     done
     check "Claude Code の通知の hook" grep -q 'agent-notify --claude' "$AGENT_HOME/.claude/settings.json"
+
+    # ローカル LLM(64-llm.sh)
+    local oc_conf="$AGENT_HOME/.config/opencode/opencode.json"
+    if [ "${AH_LLM_MODE:-none}" != none ]; then
+        check "Codex の LLM の接続先(config.toml の model_providers)" grep -qF "base_url = \"$AH_LLM_URL/v1\"" "$AGENT_HOME/.codex/config.toml"
+        check "Codex の profile(local.config.toml。codex --profile local)" grep -qx 'model_provider = "agent-host-llm"' "$AGENT_HOME/.codex/local.config.toml"
+        # Codex 0.134.0 からは、config.toml に [profiles.local] があると --profile local がエラーになる
+        check "Codex の config.toml に古い形の [profiles.local] がない" bash -c "! grep -q '^[[:space:]]*\[profiles\.local\]' '$AGENT_HOME/.codex/config.toml'"
+        if selected "${AH_AGENTS:-}" opencode; then
+            check "OpenCode の LLM の設定(agent-host-llm)" grep -qF "\"baseURL\": \"$AH_LLM_URL/v1\"" "$oc_conf"
+        fi
+    else
+        check "Codex に LLM の設定がない" bash -c "! grep -qF '[model_providers.agent-host-llm]' '$AGENT_HOME/.codex/config.toml' && ! grep -qs 'agent-host-autoinstall(64-llm.sh)' '$AGENT_HOME/.codex/local.config.toml'"
+        check "OpenCode に LLM の設定がない" bash -c "! grep -qF '\"agent-host-llm\"' '$oc_conf' 2>/dev/null"
+    fi
 }
 for u in $AH_USERS; do
     user_checks "$u"
@@ -472,7 +641,10 @@ if [ -n "$removed" ]; then
         eq "$u は期限切れ(鍵の SSH も拒む)" "$(getent shadow "$u" | cut -d: -f8)" 1
         check "$u は linger なし" test ! -e "/var/lib/systemd/linger/$u"
         check "$u のセッションが動いていない" bash -c "! systemctl is-active --quiet gnome-headless-session@$u.service"
+        check "$u の rootless Docker が動いていない" bash -c "! pgrep -u $u -x 'dockerd|rootlesskit|containerd' >/dev/null"
         check "$u の RDP のポートを ufw で開けていない" bash -c "! ufw status | grep -q 'agent-host-rdp:$u'"
+        check "$u が kvm に入っていない" not_in_kvm "$u"
+        check "$u の Samba のアカウントがないか、止まっている" samba_off "$u"
     done
 fi
 

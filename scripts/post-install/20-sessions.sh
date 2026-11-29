@@ -100,6 +100,9 @@ setup_rdp() {
 }
 for_each_user setup_rdp
 
+# 本人が RDP(と Samba。45-samba.sh)のパスワードを変える道具
+install -m 755 "$AH_ROOT/passwd/agent-host-passwd" /usr/local/bin/agent-host-passwd
+
 # 0.2 から上げたホストでは、seat0 の agent のセッションが残っている。GDM を再起動して終わらせる
 # (動いていた端末やエージェントも終わる。CHANGELOG の「env.yaml の変更」に書いた)。
 # ヘッドレスのセッションは 88-start-sessions.sh が立てる

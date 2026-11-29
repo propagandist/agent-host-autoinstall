@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# 利用者が自分の RDP のパスワードを変える。Samba を使う台(env.yaml の samba)では、Samba のパスワードも同じ値に変える
+# (覚えるのが 1 つで済み、管理者の知っている仮のパスワードが片方にだけ残らない。Issue #76)。
+# 使い方(本人の端末で。RDP の画面の Xfce Terminal など): agent-host-passwd
+# 変えたあと RDP のデーモンを再起動するので、今の RDP の接続は切れる。新しいパスワードで入りなおす
+# (セッションと端末の中の処理は続く)。20-sessions.sh が /usr/local/bin に置く。
+set -euo pipefail
+
+[ "$(id -u)" -ne 0 ] || { echo "root ではなく、パスワードを変える本人で実行する" >&2; exit 2; }
+[ -t 0 ] || { echo "端末で実行する(パスワードを尋ねる)" >&2; exit 2; }
+me="$(id -un)"
+
+# RDP のユーザー名は今の認証情報から取る(env.yaml の rdp.username)。
+# 認証情報がないと Username は (null) と出る(gnome-remote-desktop 50.2)
+rdp_user="$(grdctl --headless status --show-credentials 2>/dev/null | sed -n 's/^[[:space:]]*Username:[[:space:]]*//p' | head -1)"
+case "$rdp_user" in
+"" | "(null)" | "(empty)")
+    echo "RDP の認証情報がない。管理者に just update を頼む" >&2
+    exit 1
+    ;;
+esac
+samba=false
+systemctl is-active --quiet smbd.service 2>/dev/null && samba=true
+
+if $samba; then
+    echo "RDP と Samba(ネットワーク ドライブ)のパスワードを、同じ新しいパスワードに変える。"
+    # Samba の今のパスワードで本人を確かめる。間違いが続くと Samba のアカウントがしばらく止まる(45-samba.sh)
+    read -rsp "今のパスワード: " old
+    echo
+else
+    echo "RDP のパスワードを変える。"
+fi
+read -rsp "新しいパスワード(8 文字以上): " new
+echo
+read -rsp "新しいパスワード(もう一度): " new2
+echo
+[ "$new" = "$new2" ] || { echo "2 回の入力が違う。変えていない" >&2; exit 1; }
+[ "${#new}" -ge 8 ] || { echo "8 文字以上にする。変えていない" >&2; exit 1; }
+
+if $samba; then
+    # 本人の smbpasswd は、このホストの smbd に今のパスワードで入って変える(-s は標準入力から読む)
+    if ! err="$(printf '%s\n%s\n%s\n' "$old" "$new" "$new" | smbpasswd -s -U "$me" 2>&1 >/dev/null)"; then
+        echo "Samba のパスワードを変えられなかった(RDP も変えていない): ${err:-理由は出なかった}" >&2
+        echo "今のパスワードが違うときは、Samba をあとから使い始めた台なら、管理者から受け取った仮のパスワードを入れる" >&2
+        exit 1
+    fi
+    echo "Samba のパスワードを変えた。"
+fi
+
+# grdctl はパスワードを引数で受け取る(標準入力から読む方法はない)
+grdctl --headless rdp set-credentials "$rdp_user" "$new" 2>/dev/null
+echo "RDP のパスワードを変えた。RDP のデーモンを再起動するので、今の接続は切れる。新しいパスワードで入りなおす。"
+# 動いているデーモンは起動したときの認証情報を使い続ける(docs/manual-steps.md の 4)
+systemctl --user restart gnome-remote-desktop-headless.service

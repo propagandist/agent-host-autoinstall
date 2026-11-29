@@ -152,6 +152,8 @@ class TestValid(Case):
             zed_extensions=["toml"],
             agents=["opencode"],
             clouds=["aws", "gcp", "azure"],
+            vm=True,
+            samba=True,
             dev_ports=[3000, "8000:8099"],
             desktop_color="#123abc",
             gitea_url="https://gitea.example.internal/",
@@ -165,6 +167,8 @@ class TestValid(Case):
         self.assertEqual(env["AH_EDITORS"], "vscode zed neovim")
         self.assertEqual(env["AH_VSCODE_EXTENSIONS"], "hashicorp.terraform@2.40.0 ms-python.python")
         self.assertEqual(env["AH_CLOUDS"], "aws gcp azure")
+        self.assertEqual(env["AH_VM"], "1")
+        self.assertEqual(env["AH_SAMBA"], "1")
         self.assertEqual(env["AH_DEV_PORTS"], "3000 8000:8099")
         self.assertEqual(env["AH_GITEA_URL"], "https://gitea.example.internal")  # 末尾の / は落とす
         self.assertEqual(env["AH_IPMSG_TO"], "someone 192.0.2.20")
@@ -243,6 +247,57 @@ class TestUps(Case):
                 self.ng(self.with_(ups=ups), message)
 
 
+class TestLlm(Case):
+    """ローカル LLM(env.yaml の llm。64-llm.sh)"""
+
+    def env(self, llm):
+        return read_env_sh(os.path.join(self.ok(self.write(self.with_(llm=llm))), "env.sh"))
+
+    def test_default_is_none(self):
+        env = read_env_sh(os.path.join(self.ok(self.write(BASE)), "env.sh"))
+        self.assertEqual((env["AH_LLM_MODE"], env["AH_LLM_URL"], env["AH_LLM_MODELS"]), ("none", "", ""))
+
+    def test_local(self):
+        env = self.env({"mode": "local", "models": ["qwen3-coder:30b", "hf.co/org/Model-GGUF:Q4_K_M"]})
+        self.assertEqual(env["AH_LLM_URL"], "http://127.0.0.1:11434")  # local は固定
+        self.assertEqual(env["AH_LLM_MODELS"], "qwen3-coder:30b hf.co/org/Model-GGUF:Q4_K_M")
+        self.assertEqual(env["AH_LLM_DEFAULT_MODEL"], "qwen3-coder:30b")  # 書かなければ先頭
+        self.assertEqual(env["AH_LLM_CONTEXT_LENGTH"], "65536")
+        self.assertEqual(env["AH_LLM_API_KEY"], "")
+        env = self.env({"mode": "local", "models": ["a:1", "b"], "default_model": "b", "context_length": 131072})
+        self.assertEqual((env["AH_LLM_DEFAULT_MODEL"], env["AH_LLM_CONTEXT_LENGTH"]), ("b", "131072"))
+
+    def test_remote(self):
+        env = self.env({"mode": "remote", "url": "http://llm.example.internal:11434/", "api_key": "sk-abc",
+                        "models": ["gpt-oss:20b"]})
+        self.assertEqual(env["AH_LLM_URL"], "http://llm.example.internal:11434")  # 末尾の / は落とす
+        self.assertEqual(env["AH_LLM_API_KEY"], "sk-abc")
+
+    def test_rejected(self):
+        cases = [
+            ({"mode": "cloud"}, "llm.mode"),
+            ({"mode": "local"}, "llm.models にモデルを 1 つ以上"),
+            ({"mode": "remote", "models": ["m"]}, "llm.url"),
+            ({"mode": "remote", "url": "llm.example.internal", "models": ["m"]}, "llm.url"),
+            ({"mode": "remote", "url": "http://llm:11434/v1", "models": ["m"]}, "/v1 を付けない"),
+            ({"mode": "local", "url": "http://llm:11434", "models": ["m"]}, "remote のときだけ"),
+            ({"mode": "local", "api_key": "k", "models": ["m"]}, "llm.api_key は mode が remote"),
+            ({"mode": "remote", "url": "http://llm:11434", "api_key": "a b", "models": ["m"]}, "llm.api_key に空白"),
+            ({"mode": "remote", "url": "http://llm:11434", "api_key": "CHANGE_ME", "models": ["m"]}, "CHANGE_ME"),
+            ({"mode": "local", "models": ["qwen 3"]}, "Ollama のモデルの名前"),
+            ({"mode": "local", "models": ["m'x"]}, "Ollama のモデルの名前"),
+            ({"mode": "local", "models": ["m", "m"]}, "重なっている"),
+            ({"mode": "local", "models": ["m"], "default_model": "n"}, "llm.models にも書く"),
+            ({"mode": "local", "models": ["m"], "context_length": 1024}, "2048〜1048576"),
+            ({"mode": "local", "models": ["m"], "context_length": True}, "llm.context_length は数"),
+            ({"mode": "local", "models": "m"}, "llm.models は並び"),
+            ({"mode": "local", "models": ["m"], "port": 1}, "llm.port は知らないキー"),
+        ]
+        for llm, message in cases:
+            with self.subTest(llm=llm):
+                self.ng(self.with_(llm=llm), message)
+
+
 class TestOverlay(Case):
     def test_later_wins_and_dicts_merge(self):
         common = self.write(self.with_(hostname="common", editors=["vscode", "zed"]))
@@ -288,7 +343,7 @@ class TestFleetExample(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 found |= set(keys(yaml.safe_load(f)))
         # ひな形に書いていない秘密の値(UPS の password など)も、名前で一致させる
-        secrets = {k for k in found if "password" in k or "webhook" in k} | {"password", "slack_webhook_url"}
+        secrets = {k for k in found if "password" in k or "webhook" in k or k.endswith("api_key")} | {"password", "slack_webhook_url", "api_key"}
         self.assertIn("initial_password", secrets)
         for k in sorted(secrets):
             with self.subTest(key=k):
@@ -296,6 +351,19 @@ class TestFleetExample(unittest.TestCase):
         for k in ("username", "port", "name"):
             with self.subTest(key=k):
                 self.assertNotRegex(k, pattern)
+
+    def test_path_regex_matches_windows_paths(self):
+        """Windows の sops はパスを \\ で区切って照らすので、hosts\\<ホスト>.yaml にも規則が当たること(#34)"""
+        import re
+        with open(os.path.join(REPO, "examples", "fleet", ".sops.yaml"), encoding="utf-8") as f:
+            pattern = re.compile(yaml.safe_load(f)["creation_rules"][0]["path_regex"])
+        for path in ("common.yaml", "hosts/agent-host-01.yaml", "hosts\\agent-host-01.yaml",
+                     "/repo/hosts/agent-host-01.yaml", "C:\\repo\\hosts\\agent-host-01.yaml", "C:\\repo\\common.yaml"):
+            with self.subTest(path=path):
+                self.assertRegex(path, pattern)
+        for path in ("hosts/sub/x.yaml", "hosts\\sub\\x.yaml", "facts/agent-host-01.yaml", "mycommon.yaml"):
+            with self.subTest(path=path):
+                self.assertNotRegex(path, pattern)
 
 
 class TestRejected(Case):
@@ -415,14 +483,20 @@ class TestRejected(Case):
             (dict(users=[user("alice", 3389, ssh_authorized_keys=["ssh-ed25519"])]), "SSH の公開鍵"),
             (dict(dev_ports=["4000:3000"]), "始め:終わり の順"),
             (dict(notify={"ipmsg_broadcast": ["::1"]}), "IPv4"),
+            (dict(vm="true"), "vm は真偽値"),
+            (dict(samba="yes"), "samba は真偽値"),
+            (dict(vm=1), "vm は真偽値"),
         ]
         for kw, message in cases:
             with self.subTest(kw=kw):
                 self.ng(self.with_(**kw), message)
-        # 通るもの: 数のポート、yescrypt のハッシュ、ecdsa の鍵
-        self.ok(self.write(self.with_(dev_ports=[3000, "8000:8099"],
+        # 通るもの: 数のポート、yescrypt のハッシュ、ecdsa の鍵、vm の false(書かないときと同じ)
+        out = self.ok(self.write(self.with_(dev_ports=[3000, "8000:8099"],
                                       sysadmin={"password_hash": "$y$j9T$salt$hash",
-                                                "ssh_authorized_keys": ["ecdsa-sha2-nistp256 AAAAE2Vj= a@b"]})))
+                                                "ssh_authorized_keys": ["ecdsa-sha2-nistp256 AAAAE2Vj= a@b"]},
+                                      vm=False)))
+        self.assertEqual(read_env_sh(os.path.join(out, "env.sh"))["AH_VM"], "0")
+        self.assertEqual(read_env_sh(os.path.join(out, "env.sh"))["AH_SAMBA"], "0")
 
     def test_users(self):
         def u(**kw):
@@ -473,7 +547,7 @@ class TestStage(Case):
         self.assertTrue(os.path.isfile(os.path.join(out, "autoinstall.yaml")))
         for name in ("provision.sh", "setup-provision.sh", "verify.sh", "env.sh", "users/alice.env",
                      "users/alice.authorized_keys", "sysadmin_authorized_keys", "BUILD-INFO",
-                     "lib/common.sh", "systemd/agent-host-provision.service", "notify/agent-notify",
+                     "lib/common.sh", "systemd/agent-host-provision.service", "notify/agent-notify", "perf/agent-host-perf",
                      "migrate/agent-host-backup", "migrate/agent-host-restore"):
             with self.subTest(name=name):
                 self.assertTrue(os.path.exists(os.path.join(stage, name)), name)
@@ -487,6 +561,7 @@ class TestStage(Case):
         self.assertEqual(mode("BUILD-INFO"), 0o644)
         self.assertEqual(mode("provision.sh"), 0o755)
         self.assertEqual(mode("notify/agent-notify"), 0o755)
+        self.assertEqual(mode("perf/agent-host-perf"), 0o755)
         posts = sorted(os.listdir(os.path.join(stage, "post-install")))
         self.assertEqual(posts, sorted(os.listdir(os.path.join(REPO, "scripts", "post-install"))))
         for p in posts:

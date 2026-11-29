@@ -38,6 +38,9 @@ KNOWN_KEYS = {
     "gitea_url": None,
     "agents": None,
     "clouds": None,
+    "vm": None,
+    "samba": None,
+    "llm": {"mode", "url", "api_key", "models", "default_model", "context_length"},
     "notify": {"slack_webhook_url", "ipmsg_to", "ipmsg_broadcast"},
     "ups": {"mode", "driver", "port", "server", "name", "username", "password"},
     "dev_ports": None,
@@ -61,17 +64,18 @@ OLD_KEYS = {
 RESERVED_USERS = {
     "root", "sysadmin", "gdm", "gdm-greeter", "nobody", "daemon", "bin", "sys", "sync", "games", "man", "lp",
     "mail", "news", "uucp", "proxy", "www-data", "backup", "list", "irc", "nut", "docker", "messagebus", "syslog",
+    "ollama",
 }
 
 
-# 値の型。str は文字列、list は文字列の並び、dict はキーと値。空(書かない、null)はどれでもよい(既定の値になる)。
+# 値の型。str は文字列、list は文字列の並び、dict はキーと値、bool は true か false。空(書かない、null)はどれでもよい(既定の値になる)。
 # YAML は引用符のない 1234 や false を数や真偽値として読むので、文字列の項目では引用符で囲ませる。
 # 並びの項目に文字列を書くと 1 文字ずつに分かれていたので、型で止める(Issue #8)
 TYPES = {
     "hostname": str, "keyboard_layout": str, "desktop_color": str, "gitea_url": str,
     "ca_certs": list, "ntp_servers": list, "editors": list, "vscode_extensions": list, "zed_extensions": list,
     "agents": list, "clouds": list, "dev_ports": list, "lan_cidrs": list, "users": list,
-    "network": dict, "proxy": dict, "notify": dict, "sysadmin": dict, "ups": dict,
+    "network": dict, "proxy": dict, "notify": dict, "sysadmin": dict, "ups": dict, "vm": bool, "samba": bool, "llm": dict,
     "network.mode": str, "network.interface": str, "network.address": str, "network.gateway": str,
     "network.dns": list, "network.search": list,
     "proxy.url": str, "proxy.no_proxy": str,
@@ -79,8 +83,11 @@ TYPES = {
     "sysadmin.password_hash": str, "sysadmin.ssh_authorized_keys": list,
     "ups.mode": str, "ups.driver": str, "ups.port": str, "ups.server": str, "ups.name": str,
     "ups.username": str, "ups.password": str,
+    "llm.mode": str, "llm.url": str, "llm.api_key": str, "llm.models": list, "llm.default_model": str,
+    "llm.context_length": int,
 }
-TYPE_NAMES = {str: "文字列(数字や true/false は引用符で囲む)", list: "並び(- で始まる行)", dict: "キーと値", int: "数"}
+TYPE_NAMES = {str: "文字列(数字や true/false は引用符で囲む)", list: "並び(- で始まる行)", dict: "キーと値", int: "数",
+              bool: "真偽値(true か false。引用符で囲まない)"}
 # users の 1 人の値の型(port だけは数)
 USER_TYPES = {
     "name": str, "port": int, "rdp": dict, "git_user_name": str, "git_user_email": str, "ssh_authorized_keys": list,
@@ -101,7 +108,7 @@ def check_types(env):
         value = get_path(env, path)
         if value is None:
             continue
-        if not isinstance(value, want):
+        if not isinstance(value, want) or (want is int and isinstance(value, bool)):
             fail(f"env.yaml の {path} は{TYPE_NAMES[want]}にする")
         if want is list:
             for item in value:
@@ -131,13 +138,13 @@ def check_types(env):
 #   relogin: just update のあと、セッションが動いていればその場で、そうでなければ次にセッションが立つときに反映する
 #   install: インストールのときだけ効く(変えるなら入れなおす)
 # users は update(足した人は作り、外した人は止める)。ただし rdp.initial_password は、その利用者に RDP の
-# 認証情報がまだないときだけ入れる(本人が変えた値を上書きしない)
+# 認証情報(samba を選んだ台では Samba のアカウントも)がまだないときだけ入れる(本人が変えた値を上書きしない)
 UPDATE_SCOPE = {
     "hostname": "install", "keyboard_layout": "install", "network": "install",
     "sysadmin": "update", "proxy": "update", "ca_certs": "update", "ntp_servers": "update",
     "users": "update", "editors": "update", "vscode_extensions": "update",
-    "zed_extensions": "update", "gitea_url": "update", "agents": "update", "clouds": "update", "notify": "update",
-    "dev_ports": "update", "lan_cidrs": "update", "ups": "update",
+    "zed_extensions": "update", "gitea_url": "update", "agents": "update", "clouds": "update", "vm": "update",
+    "samba": "update", "notify": "update", "dev_ports": "update", "lan_cidrs": "update", "ups": "update", "llm": "update",
     "desktop_color": "relogin",
 }
 
@@ -346,6 +353,8 @@ def main():
     for c in clouds:
         if c not in ("aws", "gcp", "azure"):
             fail(f"clouds の {c} は使えない(aws, gcp, azure)")
+    vm = env.get("vm") is True
+    samba = env.get("samba") is True
     desktop_color = str(env.get("desktop_color") or "")
     if desktop_color and not re.fullmatch(r"#[0-9a-fA-F]{6}", desktop_color):
         fail("desktop_color は #RRGGBB の形にする")
@@ -395,6 +404,47 @@ def main():
             if "CHANGE_ME" in value:
                 fail(f"env.yaml の ups.{key} に CHANGE_ME が残っている")
 
+    # ローカル LLM(64-llm.sh)。local はこのホストの Ollama(127.0.0.1:11434 に固定)、remote は LAN の Ollama 互換のサーバー
+    llm = env.get("llm") or {}
+    llm_mode = str(llm.get("mode") or "none")
+    llm_url = str(llm.get("url") or "").rstrip("/")
+    llm_api_key = str(llm.get("api_key") or "")
+    llm_models = [str(m) for m in (llm.get("models") or [])]
+    llm_default = str(llm.get("default_model") or "")
+    llm_context = llm.get("context_length")
+    if llm_mode not in ("none", "local", "remote"):
+        fail("llm.mode は none・local・remote のどれかにする")
+    if llm_mode == "remote":
+        if not re.fullmatch(r"https?://[^\s/\"'\\]+(/[^\s\"'\\]*)?", llm_url):
+            fail("llm.mode が remote のときは llm.url に http://llm.example.internal:11434 の形でサーバーを書く")
+        if llm_url.endswith("/v1"):
+            fail("llm.url には /v1 を付けない(Ollama の URL。/v1 はエージェントの設定で足す)")
+    elif llm_url:
+        fail("llm.url は mode が remote のときだけ書く(local は 127.0.0.1:11434 に固定)")
+    if llm_api_key:
+        if llm_mode != "remote":
+            fail("llm.api_key は mode が remote のときだけ書く")
+        if re.search(r"[\s\"'\\$]", llm_api_key):
+            fail("llm.api_key に空白・引用符・\\・$ は使えない")
+        if "CHANGE_ME" in llm_api_key:
+            fail("env.yaml の llm.api_key に CHANGE_ME が残っている")
+    if llm_mode != "none" and not llm_models:
+        fail(f"llm.mode が {llm_mode} のときは llm.models にモデルを 1 つ以上書く(例 qwen3:8b)")
+    for m in llm_models:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*(:[A-Za-z0-9._-]+)?", m):
+            fail(f"llm.models の {m} は Ollama のモデルの名前(名前:タグ。例 qwen3:8b)にする")
+    if len(set(llm_models)) != len(llm_models):
+        fail("llm.models に同じモデルが重なっている")
+    if llm_default and llm_default not in llm_models:
+        fail(f"llm.default_model の {llm_default} を llm.models にも書く")
+    llm_default = llm_default or (llm_models[0] if llm_models else "")
+    if llm_context is None:
+        llm_context = 65536
+    if not 2048 <= llm_context <= 1048576:
+        fail("llm.context_length は 2048〜1048576 にする(エージェントには 65536 以上が要る)")
+    if llm_mode == "local":
+        llm_url = "http://127.0.0.1:11434"
+
     if not re.fullmatch(r"\$(6|5|y|2[aby])\$\S+", str(password_hash)):
         fail("sysadmin.password_hash は crypt 形式のハッシュ($6$... か $y$... など。mkpasswd -m sha-512 で作る)にする")
     for k in keys:
@@ -436,6 +486,8 @@ def main():
         f"AH_DEV_PORTS={shlex.quote(' '.join(dev_ports))}",
         f"AH_AGENTS={shlex.quote(' '.join(agents))}",
         f"AH_CLOUDS={shlex.quote(' '.join(clouds))}",
+        f"AH_VM={int(vm)}",
+        f"AH_SAMBA={int(samba)}",
         f"AH_VSCODE_EXTENSIONS={shlex.quote(' '.join(vscode_extensions))}",
         f"AH_ZED_EXTENSIONS={shlex.quote(' '.join(zed_extensions))}",
         f"AH_DESKTOP_COLOR={shlex.quote(desktop_color)}",
@@ -450,6 +502,12 @@ def main():
         f"AH_UPS_NAME={shlex.quote(ups_name)}",
         f"AH_UPS_USER={shlex.quote(ups_user)}",
         f"AH_UPS_PASSWORD={shlex.quote(ups_password)}",
+        f"AH_LLM_MODE={shlex.quote(llm_mode)}",
+        f"AH_LLM_URL={shlex.quote(llm_url)}",
+        f"AH_LLM_API_KEY={shlex.quote(llm_api_key)}",
+        f"AH_LLM_MODELS={shlex.quote(' '.join(llm_models))}",
+        f"AH_LLM_DEFAULT_MODEL={shlex.quote(llm_default)}",
+        f"AH_LLM_CONTEXT_LENGTH={llm_context}",
     ]
     with open(os.path.join(out_dir, "env.sh"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")

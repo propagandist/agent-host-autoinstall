@@ -64,6 +64,10 @@ class TestBackupExcludes(unittest.TestCase):
         write(f"{HOME}/.config/orca/Cache/data_0")
         write(f"{HOME}/.config/orca/Partitions/p/Code Cache/js/index")
         write(f"{HOME}/.config/orca/Preferences", "{}\n")
+        # 動いている Orca の印(Issue #52)
+        write(f"{HOME}/.config/orca/orcad.lock", "{}\n")
+        if not os.path.lexists(f"{HOME}/.config/orca/SingletonLock"):  # TestRestore からもう一度呼ばれる
+            os.symlink("old-host-123", f"{HOME}/.config/orca/SingletonLock")
         # クラウドの CLI と Gitea CLI のログイン(Issue #7)
         write(f"{HOME}/.aws/config")
         write(f"{HOME}/.config/gcloud/credentials.db")
@@ -84,7 +88,8 @@ class TestBackupExcludes(unittest.TestCase):
         run("runuser", "-u", "agent", "--", "ln", "-sfn", "/srv/ah-711", f"{HOME}/.local/share")
         # rootless Docker のコンテナが作ったデータのように、~/work の中に利用者の読めないディレクトリがある
         write(f"{WORK}/proj/pgdata/base/1")
-        run("chown", "-R", "100998:100998", f"{WORK}/proj/pgdata")
+        # 持ち主は別の UID なら何でもよい。rootless Docker の中の試験でも chown できるよう、65536 より小さくする
+        run("chown", "-R", "59998:59998", f"{WORK}/proj/pgdata")
         os.chmod(f"{WORK}/proj/pgdata", 0o700)
         out = tempfile.mkdtemp()
         cls.archive = os.path.join(out, "backup.tar.zst")
@@ -113,6 +118,7 @@ class TestBackupExcludes(unittest.TestCase):
     def test_rebuildable_are_excluded(self):
         for path in (f"{WORK}/proj/node_modules", f"{WORK}/proj/src/__pycache__", f"{WORK}/proj/.venv",
                      f"{HOME}/.config/orca/Cache", f"{HOME}/.config/orca/Partitions/p/Code Cache",
+                     f"{HOME}/.config/orca/orcad.lock", f"{HOME}/.config/orca/SingletonLock",
                      f"{HOME}/.config/gcloud/logs"):
             with self.subTest(path=path):
                 self.assertFalse(self.has(path), path)
@@ -185,6 +191,41 @@ class TestRestore(unittest.TestCase):
             os.remove(f"{HOME}/.config")
             os.rename(f"{HOME}/.config.keep", f"{HOME}/.config")
 
+    def test_orca_lock_in_old_archive_is_not_restored(self):
+        # 印を除く前の書き出し(書庫に orcad.lock と SingletonLock がある)から取り込んでも、印は置かない(Issue #52)
+        src = tempfile.mkdtemp()
+        try:
+            manifest = os.path.join(src, "agent-host-manifest.txt")
+            write(manifest, f"hostname=old\ndate=now\nuid.agent={pwd.getpwnam('agent').pw_uid}\n"
+                            f"home.agent={HOME.lstrip('/')}\npath={HOME.lstrip('/')}/.config/orca\n")
+            orca = os.path.join(src, HOME.lstrip("/"), ".config", "orca")
+            write(os.path.join(orca, "orcad.lock"), '{"pid": 1}\n')
+            write(os.path.join(orca, "kept"), "x\n")
+            os.symlink("old-host-123", os.path.join(orca, "SingletonLock"))
+            archive = os.path.join(src, "old.tar.zst")
+            run("tar", "--zstd", "-cf", archive, "--owner=0", "--group=0", "-C", src,
+                "agent-host-manifest.txt", HOME.lstrip("/"))
+            for name in ("orcad.lock", "SingletonLock", "kept"):
+                if os.path.lexists(f"{HOME}/.config/orca/{name}"):
+                    os.remove(f"{HOME}/.config/orca/{name}")
+            r = restore(archive)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(os.path.exists(f"{HOME}/.config/orca/kept"))
+            self.assertFalse(os.path.lexists(f"{HOME}/.config/orca/orcad.lock"))
+            self.assertFalse(os.path.lexists(f"{HOME}/.config/orca/SingletonLock"))
+        finally:
+            shutil.rmtree(src)
+
+    def test_work_dir_is_on_var_tmp(self):
+        # 書き出しは /tmp(tmpfs)ではなく /var/tmp に置き、終わったら残さない(Issue #51)。
+        # TMPDIR が使えない場所を指していても、/var/tmp に置くので通る
+        before = set(os.listdir("/var/tmp"))
+        with open(self.archive, "rb") as f:
+            r = subprocess.run(["bash", os.path.join(REPO, "scripts", "migrate", "agent-host-restore")],
+                               stdin=f, capture_output=True, text=True, env={**os.environ, "TMPDIR": "/nonexistent"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(set(os.listdir("/var/tmp")), before)
+
     def test_old_format_is_restored_as_user(self):
         # v0.2.0 までの書き出し(記録は agent_uid= だけ。ホームの分も root の tar の中)も、利用者の権限で取り込む
         src = tempfile.mkdtemp()
@@ -197,6 +238,76 @@ class TestRestore(unittest.TestCase):
         r = restore(archive)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(pwd.getpwuid(os.stat(f"{HOME}/.legacy/file").st_uid).pw_name, "agent")
+
+
+def samba_hash(user):
+    """Samba の記録にある <user> の NT ハッシュ。アカウントがなければ空。"""
+    r = subprocess.run(["pdbedit", "-L", "-w", "-u", user], capture_output=True, text=True)
+    return r.stdout.split(":")[3] if r.returncode == 0 else ""
+
+
+@unittest.skipUnless(IN_CONTAINER and shutil.which("pdbedit"), "使い捨てのコンテナの中で root のときで、Samba があるときだけ")
+class TestSambaPasswords(unittest.TestCase):
+    """本人が変えた Samba のパスワードを、書き出しと取り込みで保つこと(Issue #76)。"""
+
+    @classmethod
+    def setUpClass(cls):
+        TestBackupExcludes.setUpClass()
+        write("/var/lib/agent-host/provisioned", "")
+        for link in (f"{HOME}/.docker", f"{HOME}/.local/share"):
+            if os.path.islink(link):
+                os.remove(link)
+
+    def tearDown(self):
+        write("/opt/agent-host/env.sh", "AH_USERS=agent\n")
+
+    def backup(self):
+        out = tempfile.mkdtemp()
+        archive = os.path.join(out, "backup.tar.zst")
+        with open(archive, "wb") as f:
+            subprocess.run(["bash", os.path.join(REPO, "scripts", "migrate", "agent-host-backup")],
+                           stdout=f, stderr=subprocess.PIPE, check=True)
+        return archive
+
+    def set_password(self, pw):
+        subprocess.run(["smbpasswd", "-a", "-s", "agent"], input=f"{pw}\n{pw}\n", text=True, check=True,
+                       capture_output=True)
+
+    def test_changed_password_is_kept(self):
+        self.set_password("changed-by-user-1")
+        want = samba_hash("agent")
+        archive = self.backup()
+        manifest = run("tar", "--zstd", "-xOf", archive, "agent-host-manifest.txt").stdout
+        self.assertIn("samba_passwords=1", manifest.splitlines())
+        # 取り込み先は仮のパスワードのアカウント(45-samba.sh が作ったもの)
+        self.set_password("initial-password")
+        self.assertNotEqual(samba_hash("agent"), want)
+        write("/opt/agent-host/env.sh", "AH_USERS=agent\nAH_SAMBA=1\n")
+        r = restore(archive)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(samba_hash("agent"), want)
+        # ハッシュはホームの外の / には置かない
+        self.assertFalse(os.path.exists("/agent-host-samba.txt"))
+
+    def test_account_is_created_when_missing(self):
+        self.set_password("changed-by-user-2")
+        want = samba_hash("agent")
+        archive = self.backup()
+        run("pdbedit", "-x", "-u", "agent")
+        write("/opt/agent-host/env.sh", "AH_USERS=agent\nAH_SAMBA=1\n")
+        r = restore(archive)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(samba_hash("agent"), want)
+
+    def test_not_restored_without_samba(self):
+        self.set_password("changed-by-user-3")
+        archive = self.backup()
+        self.set_password("initial-password")
+        before = samba_hash("agent")
+        r = restore(archive)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(samba_hash("agent"), before)
+        self.assertIn("samba を選んでいない", r.stderr)
 
 
 if __name__ == "__main__":
