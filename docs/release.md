@@ -70,10 +70,12 @@ VM の道具は自動で選ぶ(`AGENT_HOST_VM_BACKEND` で `virtualbox` か `qem
    ```sh
    just release-check    # コミット済みか、CHANGELOG の節、lint、just test、PDF の作成とはみ出しの検査
    ```
-5. release ブランチのスクリプトで VM に新しく入れなおし、受け入れテスト(docs/acceptance-test.md)を行う。直したら release ブランチにコミットし、4 からやりなおす
+5. release ブランチのスクリプトで VM に新しく入れなおし、受け入れテスト(docs/acceptance-test.md)を行う。直したら release ブランチにコミットし、4 をやりなおす(VM の確かめなおしは下のとおり)
    ```sh
    just vm-test          # 入れなおし → verify・verify-rdp(全員) → 電源を切って戻るか → 1 人目のセッションが落ちて、その人だけ戻るか
    ```
+   VM での確認は、版ごとにこの 1 回にまとめる(feature ブランチでは流さない。CLAUDE.md の「検証」)。同じ VM のまま、このマイルストーンの Issue の受け入れ基準のうち「(リリースの VM で)」と書いたものも行う。VM は 6 の仕上げまで止めない。ここで見つかったものを直したら、入れ方(autoinstall.yaml、late-commands、setup-provision.sh・provision.sh)に触れていなければ、同じ VM に `just update` を当てて `AGENT_HOST_VM_REUSE=1 just vm-test` で確かめる。入れ方に触れたら入れなおす。文書だけなら流さない。どのコミットで入れなおし、どれを update で確かめたかを CHANGELOG の「確認した環境」に書く
+
    通ったら、残りの人が確かめるもの(RDP の画面と日本語入力、エージェントが動くこと、切断しても続くこと、2 人で同時に RDP できること、互いのホームが読めないこと、本人が RDP のパスワードを変えられること)を RDP で行う
 6. 仕上げる(main へのマージ、タグ、develop への戻し)
    ```sh
