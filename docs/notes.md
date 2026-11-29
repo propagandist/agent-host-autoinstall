@@ -12,6 +12,7 @@
 - v0.2.0 から、`just test`(Docker の中の試験)、`just verify`(ホストの項目。v0.3.0 で 190 項目あまり)、`just verify-rdp`、`just vm-test`(VM に入れなおしからの通し。VirtualBox か QEMU/KVM)で機械的に確かめている
 - v0.3.0 から、`just vm-test` は利用者 2 人の env で通す(1 人目のセッションを落とし、2 人目が続くことも確かめる)
 - 2026-10-28 から、エージェントのホスト(env.yaml の `vm`)の QEMU/KVM(qemu-system-x86 10.2.1、OVMF 2025.11、q35、virtio のディスク、CPU 2、メモリ 4GB)でも `just vm-test` を回す
+- v0.5.0 から、`just vm-test` の段 5 で、ホームの隔離・Samba・パスワードの変更・just update のあとも機械で確かめる(手元の Docker の FreeRDP と smbclient から)
 - 実機では、v0.3.2 の日本語入力と gnome-shell の修正と、エージェントのホストの `vm` で `just vm-test` を回せることを確かめた。そのほかの実機での確認は、下の「確認できていないこと」
 
 ## 設計で決めたこと
@@ -701,12 +702,13 @@ develop の f0007d9 を `just vm-test` で入れた QEMU/KVM の VM(CPU 2、メ�
 - Orca は最初の窓を、起動したときの画面の作業領域の大きさにする。セッションが立ったときは誰も RDP でつないでおらず、600×400(最小)で開き、つないで画面が大きくなっても広がらない
 - Orca の設定(最大化していたか)は、`~/.config/orca/profiles/<名前>/profile-state.db`(SQLite。版と内容のハッシュ付きの文書)を Orca のデーモンを通して書く(1.4.268 の app.asar)。外から書くのは版が変わると壊れやすいので、Issue の候補 1 は採らなかった
 - 自動起動を `/opt/agent-host/first-login/orca-start.sh` にし、Orca を起動したあと、窓が出たら `wmctrl` でウィンドウ マネージャーに最大化を頼む(v0.4.1 の VM で、外から `_NET_WM_STATE` の最大化を頼むと作業領域いっぱいになった)。Orca は最大化したことを覚え(`maximize` のときに `windowMaximized` を書く)、Dock から開きなおしても最大化で開く見込み
-- **未確認(リリースの VM で):** 最大化した窓が、RDP でつないで画面が広がるのに合わせて広がるか、gnome-shell が立ちなおったあとも同じか、Dock から開きなおしたとき
+- v0.5.0 のリリースの VM で、2 人とも最大化の状態(`_NET_WM_STATE_MAXIMIZED_HORZ`・`_VERT`)で開き、gnome-shell を落として起動しなおしたあとも同じだった。誰もつないでいない画面は 640×480(Xwayland の作業領域)で、窓は 600×400(Orca の最小)
+- **未確認:** 最大化した窓が、RDP でつないで画面が広がるのに合わせて広がるか、Dock から開きなおしたとき
 
 ### vm-test の段 5(機能ごとの確認)(2026-11-29、Docker の Samba で確認、#84)
 
 - 0.4.0 で手で回した Samba とパスワードの確認(上の「Samba でのファイルのやり取り」)を、vm-test の段 5 にした。手元から VM へつなぐ FreeRDP と smbclient は、`agent-host-vm-test-client` のイメージを 1 度作って使い回す(apt で入れるのに数分かかる)。パスワードは環境変数で渡す(smbclient は `PASSWD` を読む)
-- Docker の ubuntu:26.04 の Samba 4.23.6(45-samba.sh と同じ smb.conf)で、段 5 の判定を確かめた: ほかの人の共有と名前なしの一覧は `NT_STATUS_ACCESS_DENIED`、`-m SMB2` は `NT_STATUS_NOT_SUPPORTED`、つないでいる間の `smbstatus -b` は `SMB3_11 AES-128-GCM`、5 回間違えると `NT_STATUS_ACCOUNT_LOCKED_OUT`、古いパスワードは `NT_STATUS_LOGON_FAILURE`
+- Docker の ubuntu:26.04 の Samba 4.23.6(45-samba.sh と同じ smb.conf)で、段 5 の判定を確かめた(v0.5.0 のリリースの VM でも同じ。つないでいる間の smbstatus は、コンテナの起動に数秒かかり、接続が見えるのは 4〜8 秒あとだったので、見えるまで見なおす): ほかの人の共有と名前なしの一覧は `NT_STATUS_ACCESS_DENIED`、`-m SMB2` は `NT_STATUS_NOT_SUPPORTED`、つないでいる間の `smbstatus -b` は `SMB3_11 AES-128-GCM`、5 回間違えると `NT_STATUS_ACCOUNT_LOCKED_OUT`、古いパスワードは `NT_STATUS_LOGON_FAILURE`
 - ロックは `pdbedit -z`(間違えた回数を 0 にする)だけでは外れず、Account Flags の `L` が残った。`pdbedit -r -u <名前> -z -c '[]'` で `L` が消えて入れた(`-c` は変えられる印を、渡した値に置き換える)
 - 1 人目のパスワードを `agent-host-passwd` で変え(`script` で tty を付け、入力は 1 行ずつ送る)、新しい値で RDP と Samba に入れ、古い値で入れないこと、そのあとの just update でも同じことを見る。終わったら仮の値に戻す(次に `AGENT_HOST_VM_REUSE=1` で回しても verify-rdp が仮の値で確かめられるように)。agent-host-passwd を段から回すことは、リリースの VM で確かめる
 - `AGENT_HOST_VM_REUSE=1` でも、構成の終わりと RDP の待ち受けを待ってから検査する(v0.4.1 で、待つ側だけが止まったあとに構成の途中の VM で流し、検査が大きく ✗ になった)
