@@ -454,10 +454,15 @@ if [ "$samba" = 1 ]; then
         "$(client "" smbclient -L "//$client_host" -p "$smb_port" -N 2>&1 | grep -o 'NT_STATUS_[A-Z_]*' | head -1)"
     expect "5-2 SMB2 までの接続は断られる" NT_STATUS_NOT_SUPPORTED \
         "$(smb "$u1" "$pw1" "$u1" -m SMB2 -c ls | grep -o 'NT_STATUS_[A-Z_]*' | head -1)"
-    # つないでいる間(8 秒)に、VM の smbstatus で SMB3 と暗号化を見る
-    { sleep 1; echo ls; sleep 8; echo quit; } | client "$pw1" smbclient "//$client_host/$u1" -p "$smb_port" -U "$u1" >/dev/null 2>&1 &
-    sleep 5
-    st="$(vm_sudo smbstatus -b 2>/dev/null | awk -v u="$u1" '$2 == u {print $(NF-2), $(NF-1)}' | head -1)" || true
+    # つないでいる間(30 秒)に、VM の smbstatus で SMB3 と暗号化を見る。コンテナの起動に数秒かかり、
+    # 接続が見えるのは 4〜8 秒あとだった(0.5.0 のリリースの VM)ので、見えるまで 2 秒ごとに見る
+    { sleep 1; echo ls; sleep 30; echo quit; } | client "$pw1" smbclient "//$client_host/$u1" -p "$smb_port" -U "$u1" >/dev/null 2>&1 &
+    st=""
+    for _ in $(seq 1 12); do
+        sleep 2
+        st="$(vm_sudo smbstatus -b 2>/dev/null | awk -v u="$u1" '$2 == u {print $(NF-2), $(NF-1)}' | head -1)" || true
+        [ -z "$st" ] || break
+    done
     wait || true
     case "$st" in
     SMB3_*" AES-"*) record ✓ "5-2 Samba の接続は SMB3 で暗号化している($st)" ;;
