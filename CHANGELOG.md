@@ -10,6 +10,38 @@
 
 ## [未リリース]
 
+## [0.4.1] - 2026-11-29 — 固定の版を上げる版
+
+### env.yaml の変更
+- なし
+
+### 変更
+- 固定している版を上げた。Node.js 24.22.3(セキュリティの修正)、Claude Code 2.1.326-1、Codex 0.172.0、CCManager 4.4.11、Mermaid CLI 12.2.0(puppeteer 25.19.0)、GitHub CLI 2.106.0、uv 0.13.10、mise 2026.11.14、OpenCode 1.19.6、GitHub Copilot CLI 1.0.117、Antigravity CLI 1.5.19、AWS CLI 2.42.5、Google Cloud CLI 594.0.1、Azure CLI 2.93.0、Ollama 0.40.19、Docker 29.10.1(containerd 2.4.2-4、Buildx 0.39.1、Compose 5.8.1)、Orca 1.4.281、VS Code 1.148.0、Zed 1.30.2、Clipboard Indicator 74。Gitea CLI は最新のまま(0.16.0)
+- 見送ったもの: VS Code の拡張機能(固定の版のまま。新しい VS Code でも使える)
+- Claude Code は npm には 2.1.332 があるが、入れ方の公式 apt リポジトリ(stable)の最新の 2.1.326-1 にした
+- AWS CLI の PGP 署名は、AWS の鍵(指紋 FB5D B77F D5C1 18B8 0511 ADA8 A631 0ACC 4672 475C)で正しいことを確かめた。鍵サーバーにある鍵の写しは期限が切れているので、gpg は「期限切れの鍵での正しい署名」と出す
+
+### 修正
+- env.yaml から利用者を外して `just update` すると、その人の `user@<UID>.service` が failed で残り、`just verify` が「失敗した unit がない」で ✗ になった。Orca の端末の対話の bash が SIGTERM を無視し、止めるのが既定の 5 秒を超えて SIGKILL になるため(止まってはいる)。10-users.sh で止めたあとに失敗の記録を消す(#29 の確認で見つけた)
+
+- Dock やアプリの一覧から Orca を開きなおすと、X11 ではなく Wayland で動いていた(0.4.0 の X11 の指定は、セッションが立つときの自動起動にしか入っていなかった)。0.4.0 では「つないでいるときに開くので、#50 の空回りは起きない見込み」としていたが確かめておらず、切断したあとのこと、日本語入力の受け方も起動の仕方で変わる。どこから開いても X11 になるよう、`/usr/local/share/applications/orca-ide.desktop` に同じ設定を置き(パッケージの `/usr/share` のものより先に読まれる)、`just verify` も見る
+
+### 追加
+- `just versions`: 固定している版と上流の最新を並べる(読むだけ)。リリースの手順に、始める前に固定の版を見直す段を足した(docs/release.md の手順 1)
+
+### 文書
+- VM での確認(`just vm-test`)を、リリースのときに 1 回にまとめる決まりを書いた。feature ブランチでは流さず、VM でしか確かめられないことはリリースの VM でまとめて行う。リリースの VM は仕上げまで止めず、直しは入れ方に触れなければ `just update` と `AGENT_HOST_VM_REUSE=1` で確かめる(CLAUDE.md の「検証」、docs/release.md の手順 5)
+- リリースの手順に、出したあとの片付け(Issue とマイルストーンを閉じる、構成リポジトリへの連絡)を足した(docs/release.md の手順 8)
+- 手順書の図 2(起動の流れ)で、systemd がセッションを立てなおす赤い破線が systemd の箱の縁をなぞり、「落ちる」の字が箱にかかっていた。破線を上に回してセッションへ戻し、「落ちる」を矢印の下に置いた
+
+### 確認した環境
+- エージェントのホスト(HDD)の QEMU/KVM の VM(CPU 2、メモリ 4GB、利用者 2 人、`samba: true` の env)で、hotfix/0.4.1(a3a958e)の ISO から人手なしで入れなおし、構成が終わって 2 人の RDP が待ち受けた。`just vm-test` の待つ側は、こちらの実行環境の時間の上限で段 2 の途中で止まったので、構成の終わりを別に待ってから `AGENT_HOST_VM_REUSE=1` で続けた: `just verify`(268 項目)・`just verify-rdp`(2 人)、電源を切ったあとの戻り、1 人目の gnome-shell を落としてその人だけ戻り 2 人目が続くこと、がすべて通った
+- 同じ VM で、利用者 2 人の rootless Docker のコンテナから外へ通信できること(`alpine:3` の `wget`)、env.yaml から利用者を外すとその人の dockerd・rootlesskit・containerd が止まること、戻すと動くこと(#29)。外したときに見つかった上の「修正」は、同じ VM に `just update` で当て(入れ方には触れない)、外す・戻すの両方で `just verify` が全項目通った
+- Orca 1.4.281 でも、RDP でつなぐ前に起動した窓は 600×400 で開く(#83)
+- `just release-check` と、Docker の中の root の試験(92 件)
+- 同じ VM で、手元の Windows の mstsc から 2 人同時につなぎ、Orca 1.4.281 の画面、Xfce Terminal と Orca での日本語の入力と変換を確かめた。上の Dock の Orca の直しも同じ VM に `just update` で当て、Dock から開いた Orca が X11 で動くこと、`just verify`(271 項目)が通ることを確かめた
+- 分かったこと: Orca 1.4.281 の初期設定の終わりに出る「初期設定が完了しました！」の小さな窓は、X11 の上で描く位置とマウスの当たる位置がずれ、ちらついてボタンを押せなかった(Orca を開きなおせば、もう出ない)。Orca のタイトルバーのダブルクリックでは最大化せず、Super+↑ も割り当てがない(Alt+F10 で最大化できる)。試験の env のキー配列が `us` だったので、日本語キーボードの半角/全角が `` ` `` として届き、押しっぱなしのまま入り続けた(試験の env を `jp` にした)
+
 ## [0.4.0] - 2026-11-29 — Samba とローカル LLM と性能の記録を足す版
 
 ### env.yaml の変更

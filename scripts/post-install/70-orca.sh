@@ -7,8 +7,8 @@ load_env
 
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
 # SHA256 は GitHub API のアセットの digest(公式の SHA256SUMS ファイルはない)
-ORCA_VERSION=1.4.237
-ORCA_SHA256=296ffd14345612be70ca09e9ab40f7ffbb7f842fb5794e1e6c1ebc324360cb5c
+ORCA_VERSION=1.4.281
+ORCA_SHA256=5155625ba9320909b43092e764c5e0b7fd6d2f175b55d1b458590e5bd116742d
 # タグは基本 v 付き(1.4.230 は v なしだった)。上げるときはタグ名を確かめる
 ORCA_URL="https://github.com/stablyai/orca/releases/download/v$ORCA_VERSION/orca-ide_${ORCA_VERSION}_amd64.deb"
 
@@ -20,6 +20,20 @@ fi
 # .deb 版の Orca は自分では更新を適用しない(更新の通知は出る。止める設定は見つからなかった)
 apt-mark hold orca-ide
 log "Orca $ORCA_VERSION を入れて hold した"
+
+# Dock やアプリの一覧から起動したときも X11 にする(理由は下の自動起動のコメント)。パッケージの orca-ide.desktop は
+# Exec=/opt/Orca/orca-ide %U で Wayland になり、利用者が一度 Orca を終わらせて開きなおすと #50 が戻った(0.4.1 の確認で見つけた)。
+# 同じ名前で /usr/local/share/applications に置くと /usr/share より先に読まれ、Dock の登録(orca-ide.desktop)もこれを指す。
+# Exec の行だけを替え、ほかはパッケージの版に合わせる
+desktop_new="$(mktemp)"
+sed 's|^Exec=.*|Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11 %U|' \
+    /usr/share/applications/orca-ide.desktop >"$desktop_new"
+if ! cmp -s "$desktop_new" /usr/local/share/applications/orca-ide.desktop; then
+    install -D -m 644 "$desktop_new" /usr/local/share/applications/orca-ide.desktop
+    command -v update-desktop-database >/dev/null && update-desktop-database /usr/local/share/applications || true
+    log "Dock から起動した Orca も X11 にした(/usr/local/share/applications/orca-ide.desktop)"
+fi
+rm -f "$desktop_new"
 
 # 自動起動。/usr/bin/orca-ide は CLI 用のシムなので、GUI 本体の /opt/Orca/orca-ide を書く
 # X11(Xwayland)で起動する。Wayland のままだと、一度も RDP でつないでいない(画面がない)セッションで、Orca が

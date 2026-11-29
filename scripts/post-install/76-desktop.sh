@@ -10,8 +10,8 @@ load_env
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
 # Clipboard Indicator: extensions.gnome.org の GNOME 50 向けの版。SHA256 は取得したファイルから計算した値
 CLIPBOARD_INDICATOR_UUID=clipboard-indicator@tudmotu.com
-CLIPBOARD_INDICATOR_VERSION_TAG=70694   # 拡張機能の版 71
-CLIPBOARD_INDICATOR_SHA256=687cb404f9540958ddb0c1de638970572cef73f22f016e5d6c6d6f5d4cd55f97
+CLIPBOARD_INDICATOR_VERSION_TAG=78425   # 拡張機能の版 74
+CLIPBOARD_INDICATOR_SHA256=3e5af0e8f2a4c8facdf467bee67434eeb5f71be0f6181fc6b73fd14b95d65523
 
 # --- 日本語の言語サポート: 日本語入力(fcitx5 と Mozc)と言語パック(Ubuntu の公式パッケージ。OS の更新に任せる) ---
 # インストーラーはロケールに合わせて入れることがあるが、入らなかったこともある(VirtualBox の入れなおしで

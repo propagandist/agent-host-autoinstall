@@ -34,6 +34,7 @@ git config gitflow.prefix.versiontag v
 `just vm-test` のための試験用の env.yaml を `build/test/env.yaml` に作る(build/ はコミットされない)。Ubuntu の ISO は `just fetch-iso` で build/ に取得しておく。
 
 - `lan_cidrs` に VM の NAT の `10.0.2.0/24`(VirtualBox も QEMU の user モードも同じ)を入れる(VM の 22 は手元の PC の 127.0.0.1:2222 に、RDP の 3389〜3392 は 127.0.0.1:13389〜13392 に転送する)
+- `keyboard_layout` は、確かめる人の手元のキーボードに合わせる(日本語キーボードなら `jp`)。`us` のまま日本語キーボードの mstsc からつなぐと、半角/全角キーが `` ` `` として届き、押しっぱなしのまま入り続ける
 - `users` は 2 人以上にし、`port` は 3389〜3392 にする(vm-test は 1 人目のセッションを落とし、2 人目が続いていることも確かめる)。`dev_ports` は `port` と重ねない(例 `3000:3099`)
 - 同じ Windows から mstsc で 2 人分を同時につなぐときは、2 つ目を `127.0.0.2:<転送先のポート>` にする(127.0.0.1 への 2 つ目は mstsc が「既に進行中のコンソール セッション」で止める)。VirtualBox の転送も 127.0.0.2 に足す(`VBoxManage controlvm <VM> natpf1 "<名前>,tcp,127.0.0.2,<ポート>,,<ポート - 10000>"`)
 - 試験用の鍵を作り(`ssh-keygen -t ed25519 -f build/test/id_ed25519 -N ""`)、公開鍵を `sysadmin.ssh_authorized_keys` に入れる
@@ -54,6 +55,7 @@ VM の道具は自動で選ぶ(`AGENT_HOST_VM_BACKEND` で `virtualbox` か `qem
 例は v0.1.0。
 
 1. 入れたい feature を develop にマージしておく(`git flow feature finish --no-ff <名前>`)
+   - 固定の版を見直す。`just versions` で固定の版と上流の最新を並べ、上げるものは feature ブランチで上げて develop に入れる(SHA256 の取り方は各スクリプトの先頭のコメント)。セキュリティの修正は必ず上げる。ほかは上げるか見送るかを決め、見送ったものは理由を CHANGELOG の「変更」に書く。上げたものは手順書の付録「固定しているバージョン」も直す(手順 3)。動くかは手順 5 の VM で確かめる
 2. release ブランチを作る
    ```sh
    git checkout develop && git pull
@@ -69,10 +71,12 @@ VM の道具は自動で選ぶ(`AGENT_HOST_VM_BACKEND` で `virtualbox` か `qem
    ```sh
    just release-check    # コミット済みか、CHANGELOG の節、lint、just test、PDF の作成とはみ出しの検査
    ```
-5. release ブランチのスクリプトで VM に新しく入れなおし、受け入れテスト(docs/acceptance-test.md)を行う。直したら release ブランチにコミットし、4 からやりなおす
+5. release ブランチのスクリプトで VM に新しく入れなおし、受け入れテスト(docs/acceptance-test.md)を行う。直したら release ブランチにコミットし、4 をやりなおす(VM の確かめなおしは下のとおり)
    ```sh
    just vm-test          # 入れなおし → verify・verify-rdp(全員) → 電源を切って戻るか → 1 人目のセッションが落ちて、その人だけ戻るか
    ```
+   VM での確認は、版ごとにこの 1 回にまとめる(feature ブランチでは流さない。CLAUDE.md の「検証」)。同じ VM のまま、このマイルストーンの Issue の受け入れ基準のうち「(リリースの VM で)」と書いたものも行う。VM は 6 の仕上げまで止めない。ここで見つかったものを直したら、入れ方(autoinstall.yaml、late-commands、setup-provision.sh・provision.sh)に触れていなければ、同じ VM に `just update` を当てて `AGENT_HOST_VM_REUSE=1 just vm-test` で確かめる。入れ方に触れたら入れなおす。文書だけなら流さない。どのコミットで入れなおし、どれを update で確かめたかを CHANGELOG の「確認した環境」に書く
+
    通ったら、残りの人が確かめるもの(RDP の画面と日本語入力、エージェントが動くこと、切断しても続くこと、2 人で同時に RDP できること、互いのホームが読めないこと、本人が RDP のパスワードを変えられること)を RDP で行う
 6. 仕上げる(main へのマージ、タグ、develop への戻し)
    ```sh
@@ -80,6 +84,9 @@ VM の道具は自動で選ぶ(`AGENT_HOST_VM_BACKEND` で `virtualbox` か `qem
    git push origin main develop --tags
    ```
 7. GitHub の Actions で `release` が通り、Releases に v0.1.0 と PDF ができたことを確かめる。PDF を開き、表紙の版が `v0.1.0` になっていること
+8. 出したあとを片付ける(ここまで済んで、リリースの作業が終わる)
+   - このマイルストーンの Issue を 1 件ずつ見て、受け入れ基準をどこまで何で確かめたかを、時点を添えてコメントに書いてから閉じる。実機でしか確かめられない基準が残るものは閉じず、残りをコメントに書く。マイルストーンの Issue が片付いたら、マイルストーンも閉じる
+   - 構成リポジトリ(docs/fleet.md)に、版が出たことと、この版で要らなくなった手での回避を書く。ホストへの反映(`just update <ホスト>`)は管理者の作業
 
 ## うまくいかなかったとき
 

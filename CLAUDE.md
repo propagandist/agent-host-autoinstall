@@ -25,7 +25,7 @@ build/                      # 手元の作業の出力(ISO、一時ファイル 
 scripts/
   build-usb.sh              # env.yaml を埋め込んだ autoinstall.yaml とスクリプトを入れた ISO を作る
   stage.sh                  # env.yaml から設定を作り /opt/agent-host に置くものをそろえる(build-usb.sh と just update が使う)
-  local/                    # just から呼ぶ手元用のスクリプト(in-ubuntu.sh: Linux の道具を Docker で、iso.sh: env.yaml の検査と ISO、host.sh: ホストの操作、envs.sh: 実行ごとの build/.run.XXXXXX に env.yaml を写す・BUILD-INFO、build-guide.sh: 手順書の PDF、guide-check.sh・guide-check.py: 手順書の PDF のはみ出しの検査、gen-cover.py: 表紙の絵を Gemini で作る、rdp-auth.sh: RDP の認証の確認、vm-test.sh: VM(VirtualBox か QEMU/KVM)での通しの試験、win-vm.sh・win-vm/・qmp.py: Windows 11 の VM(QEMU/KVM)を立てて操作する)
+  local/                    # just から呼ぶ手元用のスクリプト(in-ubuntu.sh: Linux の道具を Docker で、iso.sh: env.yaml の検査と ISO、host.sh: ホストの操作、envs.sh: 実行ごとの build/.run.XXXXXX に env.yaml を写す・BUILD-INFO、build-guide.sh: 手順書の PDF、guide-check.sh・guide-check.py: 手順書の PDF のはみ出しの検査、gen-cover.py: 表紙の絵を Gemini で作る、rdp-auth.sh: RDP の認証の確認、vm-test.sh: VM(VirtualBox か QEMU/KVM)での通しの試験、versions.py: 固定している版と上流の最新を並べる、win-vm.sh・win-vm/・qmp.py: Windows 11 の VM(QEMU/KVM)を立てて操作する)
   render-autoinstall.py     # stage.sh から呼ぶ。env.yaml を重ねて検査し(知らないキーはエラー)、autoinstall.yaml と env.sh を生成
   setup-provision.sh        # late-commands から呼ぶ。初回起動時の構成サービスを有効にするだけ
   provision.sh              # 構成サービスから呼ぶ。post-install/ を番号順に実行(手で再実行してよい)
@@ -136,6 +136,10 @@ GitFlow(git-flow AVH)で運用する。
 
 - autoinstall の動作確認は、まず仮想マシンで行う。KVM/QEMU を基本とし(エージェントのホストでは env.yaml の `vm` を選んで `just vm-test`)、KVM が使えない Windows では VirtualBox で代える(UEFI で作る)
 - 利用者ごとのヘッドレスのセッションと RDP は、仮想マシン(2 人以上の env)でも確認してから実機で最終確認する
+- **VM での確認は、リリースのときに 1 回にまとめる。** `just vm-test`(約 50 分)は、release か hotfix のブランチで、固定の版の見直し(`just versions`)まで済ませたあとに 1 回だけ流す。機能ごとの確認と、人に頼む画面の確認(mstsc)も、その同じ VM でまとめて行う(docs/release.md の手順 5)
+  - feature ブランチでは流さない。`just lint`・`just test`・Docker の ubuntu:26.04(root の試験や、パッケージの動き)で確かめる。VM でしか確かめられないことは、`scripts/verify.sh` に足すか、Issue の受け入れ基準に「(リリースの VM で)」と書いておき、リリースのときに拾う
+  - 例外: VM でしか分からないことで設計を決めるときと、vm-test そのものを直すとき。そのときは、なぜ要るかを Issue に書く
+  - リリースの VM は、仕上げまで止めない。見つかったものを直したら、入れ方(autoinstall.yaml、late-commands、setup-provision.sh・provision.sh)に触れていなければ、同じ VM に `just update` を当て、`AGENT_HOST_VM_REUSE=1 just vm-test`(入れなおさずに検査から)で確かめる。入れ方に触れたら入れなおす。文書だけなら流さない。どのコミットで入れなおし、どれを update で確かめたかを、CHANGELOG の「確認した環境」に書く
 - 受け入れテストは `docs/acceptance-test.md` に沿って行う。機械で確かめられるものは `just test`(env.yaml の検査)、`just verify`(ホスト)、`just verify-rdp`、`just vm-test`(VM に入れなおしからの通し。VirtualBox か QEMU/KVM)
 - 確かめる項目を増やしたら(post-install に設定を足したら)、`scripts/verify.sh` にも足す。env.yaml の項目を足したら `tests/test_render.py` と、render-autoinstall.py の `UPDATE_SCOPE`(just update で反映されるか)と文書の表にも足す
 - 利用者のホームの中は root で書かない(`write_agent_file`・`ini_set --as-agent`・`agent_run` を使う。利用者ごとに回すのは `for_each_user`・`run_per_user`・`write_users_file`)。利用者が置いたリンクを root がたどると、ホームの外を書き換えられる

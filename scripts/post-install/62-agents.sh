@@ -9,11 +9,11 @@ set -euo pipefail
 load_env
 
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
-OPENCODE_VERSION=1.19.4
-COPILOT_VERSION=1.0.103
+OPENCODE_VERSION=1.19.6
+COPILOT_VERSION=1.0.117
 # Antigravity CLI: リリースの tar を SHA256(GitHub API の digest)で照合する
-ANTIGRAVITY_VERSION=1.4.6
-ANTIGRAVITY_SHA256=513c74ad3e70323839a65d8dccc6f9977b0903e5facd914cbb06be283c2bb640
+ANTIGRAVITY_VERSION=1.5.19
+ANTIGRAVITY_SHA256=971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90
 
 selected() { [[ " ${AH_AGENTS:-} " == *" $1 "* ]]; }
 

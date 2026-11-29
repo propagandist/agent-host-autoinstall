@@ -10,13 +10,13 @@ load_env
 
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
 # AWS CLI v2: 公式の zip。SHA256 は、AWS の PGP 署名(.sig)が正しいことを確かめたうえで自分で計算した値
-AWSCLI_VERSION=2.38.5
-AWSCLI_SHA256=5def7d1b7e55d892f9a381bb2cb2081a685712464be0d36d5d706af0ac48d0d3
+AWSCLI_VERSION=2.42.5
+AWSCLI_SHA256=7694a5b0bdd31ddccdbe9c103849cfe1a2aa4b4768e803a50ae94610aa970800
 # Google Cloud CLI: Google の公式 apt リポジトリ(過去の版も残る)から版を指定して入れ、hold する
-GCLOUD_VERSION=590.0.1-0
+GCLOUD_VERSION=594.0.1-0
 GOOGLE_CLOUD_KEY_FPR=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 # Azure CLI: Microsoft の公式 apt リポジトリ(26.04 向け)から版を指定して入れ、hold する
-AZURE_CLI_VERSION=2.91.0-1~resolute
+AZURE_CLI_VERSION=2.93.0-1~resolute
 MICROSOFT_KEY_FPR=BC528686B50D79E339D3721CEB3E94ADBE1229CF
 
 selected() { [[ " ${AH_CLOUDS:-} " == *" $1 "* ]]; }
