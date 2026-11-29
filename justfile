@@ -30,12 +30,13 @@ iso out="build/agent-host.iso" +envs=env:
 # shellcheck と構文の検査
 lint:
     scripts/local/in-ubuntu.sh shellcheck shellcheck bash -c 'shellcheck -x scripts/*.sh scripts/lib/*.sh scripts/post-install/*.sh scripts/first-login/*.sh scripts/local/*.sh scripts/notify/agent-host-diskcheck scripts/notify/agent-host-ups-notify scripts/migrate/agent-host-* scripts/passwd/agent-host-passwd examples/fleet/scripts/*.sh'
-    scripts/local/in-ubuntu.sh python3 python3 python3 -c 'import ast; [ast.parse(open(f, encoding="utf-8").read(), f) for f in ("scripts/notify/agent-notify", "scripts/perf/agent-host-perf", "scripts/render-autoinstall.py", "scripts/post-install/mozc-config.py", "scripts/local/gen-cover.py", "scripts/local/guide-check.py", "scripts/local/versions.py", "tests/test_render.py", "tests/test_agent_home.py", "tests/test_backup.py", "tests/test_notify.py", "tests/test_perf.py", "tests/test_envs.py", "tests/test_mozc_config.py")]'
+    scripts/local/in-ubuntu.sh python3 python3 python3 -c 'import ast; [ast.parse(open(f, encoding="utf-8").read(), f) for f in ("scripts/notify/agent-notify", "scripts/perf/agent-host-perf", "scripts/render-autoinstall.py", "scripts/post-install/mozc-config.py", "scripts/local/gen-cover.py", "scripts/local/guide-check.py", "scripts/local/versions.py", "tests/run.py", "tests/test_render.py", "tests/test_agent_home.py", "tests/test_backup.py", "tests/test_notify.py", "tests/test_perf.py", "tests/test_envs.py", "tests/test_mozc_config.py")]'
     @echo "検査は問題ない"
 
-# env.yaml の検査と、/opt/agent-host に置くものの試験(tests/。ホストは要らない)
-test:
-    scripts/local/in-ubuntu.sh "python3-yaml git zstd" - python3 -m unittest discover -s tests -v
+# env.yaml の検査と、/opt/agent-host に置くものの試験(tests/。ホストは要らない)。root が要る試験もあるので、
+# 手元が Linux でもいつも Docker の Ubuntu 26.04 の中で root として流す。--no-skip で、飛ばした試験があれば失敗にする
+test *args:
+    scripts/local/in-ubuntu.sh "python3-yaml git zstd samba" ! python3 tests/run.py {{args}}
 
 # 詳細な設定手順書の PDF を build/setup-guide/ に作る(Docker の TeX Live で作る。初回はイメージの作成に数分かかる)
 guide:
@@ -55,7 +56,7 @@ release-check:
     git diff --quiet && git diff --cached --quiet || { echo "コミットしていない変更がある" >&2; exit 1; }
     v="$(git branch --show-current)"; v="${v#*/}"; grep -q "^## \[$v\] - .* — ." CHANGELOG.md || { echo "CHANGELOG.md に ## [$v] - <日付> — <位置づけ> の見出しがない" >&2; exit 1; }
     just lint
-    just test
+    just test --no-skip
     just guide-check
     @echo "リリースの前の確認は問題ない。次は VM での入れなおしと受け入れテスト(docs/release.md)"
 
@@ -95,6 +96,11 @@ verify-rdp host +args=env:
 # VirtualBox の VM に入れなおし、検査・電源を切ったあと・セッションが落ちたあとを通しで確かめる(VM の中身は消える。1〜2 時間)
 vm-test +envs="build/test/env.yaml":
     scripts/local/vm-test.sh {{envs}}
+
+# リリースの画面の確認のため、vm-test の VM に手元の Windows の mstsc で全員同時につなぐ一式を build/rdp-check/ に作る
+# (接続ファイルと、SSH のトンネル・認証情報・mstsc をまとめて開くバッチ。試験の env.yaml の仮のパスワードが入る)
+rdp-check +envs="build/test/env.yaml":
+    scripts/local/rdp-check.sh {{envs}}
 
 # Windows 11 の VM(QEMU/KVM)を立てて操作する(エージェントが Windows の側を確かめるため)。just win-vm で使い方
 win-vm *args:

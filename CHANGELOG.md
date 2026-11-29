@@ -10,6 +10,27 @@
 
 ## [未リリース]
 
+### env.yaml の変更
+- なし
+
+### 変更
+- 固定している版を上げた。Antigravity CLI 1.5.20。ほかは上流の最新と同じ(2026-11-29 の `just versions`)
+- RDP のデーモン(gnome-remote-desktop)を、利用者のセッション(gnome-shell)が立ってから起動する。AMD の GPU の実機で、デーモンが Wayland より先に起動して EGL を初期化できず、記録を残さずに CPU で符号化していた。順序が原因かは実機でまだ確かめておらず、効き目は実機に反映してから見る(#53。docs/notes.md)
+- 自動起動の Orca の窓を最大化する(`/opt/agent-host/first-login/orca-start.sh`。`wmctrl` を入れる)。誰もつないでいないときに起動するので、最小の 600×400 で開き、つないでも広がらなかった(#83)
+- `just test` は、手元が Linux でもいつも Docker の中で root として流す。root の要る試験(移行・通知・利用者のホーム・Samba)を飛ばしたまま OK になっていた。`just release-check` は、飛ばした試験があれば失敗にする(#69)
+
+### 修正
+- just update で、使っている zram を作りなおして失敗し、次の起動まで zram のスワップが外れて unit が failed で残った。zram がスワップに入っていれば作りなおさない(#73)
+- `just verify` の「RDP が GPU で符号化している」は、root の記録を探していて、いつも「まだない」と出ていた。利用者ごとに見て、H.264 のクライアントがつないだのに GPU を使っていなければ ✗ にする(#53)
+
+### 追加
+- `just vm-test` の段 5「機能ごとの確認」: 互いのホームが読めないこと、Samba(試験の env の `samba: true` のとき。手元の Docker の smbclient から)、1 人目が `agent-host-passwd` で変えたパスワードが RDP と Samba の両方で通り古い値では通らないこと、そのあとの just update でも戻らないこと(#84)。`AGENT_HOST_VM_REUSE=1` でも、構成の終わりを待ってから検査する
+- `just rdp-check`: 試験の env から、手元の Windows の mstsc で vm-test の VM に全員同時につなぐ一式(接続ファイルと、SSH のトンネル・認証情報・mstsc をまとめて開くバッチ)を build/rdp-check/ に作る(#84)
+
+### 文書
+- 手順書の RDP の節に、接続ファイルを開いたときの「不明なリモート接続」の警告と、`keyboard_layout` が手元のキーボードと合わないときの半角/全角を書いた(#85)
+- 受け入れテストとリリースの手順の、人が確かめるものから、vm-test の段 5 にしたもの(互いのホーム、パスワードの変更)を外した
+
 ## [0.4.1] - 2026-11-29 — 固定の版を上げる版
 
 ### env.yaml の変更
