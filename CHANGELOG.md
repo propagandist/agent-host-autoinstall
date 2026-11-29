@@ -10,6 +10,20 @@
 
 ## [未リリース]
 
+## [0.4.1] - 2026-11-29 — 固定の版を上げる版
+
+### env.yaml の変更
+- なし
+
+### 変更
+- 固定している版を上げた。Node.js 24.22.3(セキュリティの修正)、Claude Code 2.1.326-1、Codex 0.172.0、CCManager 4.4.11、Mermaid CLI 12.2.0(puppeteer 25.19.0)、GitHub CLI 2.106.0、uv 0.13.10、mise 2026.11.14、OpenCode 1.19.6、GitHub Copilot CLI 1.0.117、Antigravity CLI 1.5.19、AWS CLI 2.42.5、Google Cloud CLI 594.0.1、Azure CLI 2.93.0、Ollama 0.40.19、Docker 29.10.1(containerd 2.4.2-4、Buildx 0.39.1、Compose 5.8.1)、Orca 1.4.281、VS Code 1.148.0、Zed 1.30.2、Clipboard Indicator 74。Gitea CLI は最新のまま(0.16.0)
+- 見送ったもの: VS Code の拡張機能(固定の版のまま。新しい VS Code でも使える)
+- Claude Code は npm には 2.1.332 があるが、入れ方の公式 apt リポジトリ(stable)の最新の 2.1.326-1 にした
+- AWS CLI の PGP 署名は、AWS の鍵(指紋 FB5D B77F D5C1 18B8 0511 ADA8 A631 0ACC 4672 475C)で正しいことを確かめた。鍵サーバーにある鍵の写しは期限が切れているので、gpg は「期限切れの鍵での正しい署名」と出す
+
+### 追加
+- `just versions`: 固定している版と上流の最新を並べる(読むだけ)。リリースの手順に、始める前に固定の版を見直す段を足した(docs/release.md の手順 1)
+
 ## [0.4.0] - 2026-11-29 — Samba とローカル LLM と性能の記録を足す版
 
 ### env.yaml の変更

@@ -54,6 +54,7 @@ VM の道具は自動で選ぶ(`AGENT_HOST_VM_BACKEND` で `virtualbox` か `qem
 例は v0.1.0。
 
 1. 入れたい feature を develop にマージしておく(`git flow feature finish --no-ff <名前>`)
+   - 固定の版を見直す。`just versions` で固定の版と上流の最新を並べ、上げるものは feature ブランチで上げて develop に入れる(SHA256 の取り方は各スクリプトの先頭のコメント)。セキュリティの修正は必ず上げる。ほかは上げるか見送るかを決め、見送ったものは理由を CHANGELOG の「変更」に書く。上げたものは手順書の付録「固定しているバージョン」も直す(手順 3)。動くかは手順 5 の VM で確かめる
 2. release ブランチを作る
    ```sh
    git checkout develop && git pull

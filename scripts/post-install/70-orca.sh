@@ -7,8 +7,8 @@ load_env
 
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
 # SHA256 は GitHub API のアセットの digest(公式の SHA256SUMS ファイルはない)
-ORCA_VERSION=1.4.237
-ORCA_SHA256=296ffd14345612be70ca09e9ab40f7ffbb7f842fb5794e1e6c1ebc324360cb5c
+ORCA_VERSION=1.4.281
+ORCA_SHA256=5155625ba9320909b43092e764c5e0b7fd6d2f175b55d1b458590e5bd116742d
 # タグは基本 v 付き(1.4.230 は v なしだった)。上げるときはタグ名を確かめる
 ORCA_URL="https://github.com/stablyai/orca/releases/download/v$ORCA_VERSION/orca-ide_${ORCA_VERSION}_amd64.deb"
 

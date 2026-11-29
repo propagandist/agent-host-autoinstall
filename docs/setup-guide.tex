@@ -1038,7 +1038,7 @@ LAN からつなぐなら、Orca が待ち受けるポートを env.yaml の \co
 \end{enumerate}
 \begin{itemize}
   \item ログイン: エージェントはホストのログインを使う。手元のログインは引き継がれない(この章のログインで足りる)
-  \item 版: ホストの Orca は 1.4.237 に固定して hold している。手元の Orca と版が違うと、非互換のプロトコルと出て切れることがある。
+  \item 版: ホストの Orca は 1.4.281 に固定して hold している。手元の Orca と版が違うと、非互換のプロトコルと出て切れることがある。
         そのときは手元の Orca をホストの版に合わせるか、ホストの版を上げる(\ref{sec:versions} 節。未確認)
   \item このホストで使わないもの: \code{orca serve}(デスクトップの Orca がすでに公開しているので、重ねて起動しない。Orca の文書の注意)。
         Orca の SSH worktrees(利用者の SSH は SFTP 専用で、ポート転送も止めているので使えない)
@@ -1359,31 +1359,31 @@ EMFILE / ファイル監視の上限 & \code{ulimit -n}(65536)と \code{fs.inoti
 ソフトウェア & 版 & 入れ方 \\
 \midrule
 \endhead
-Node.js & 24.22.1 & 公式の tar.xz(SHA256) \\
-Claude Code & 2.1.308-1 & 公式 apt、hold \\
-Codex & 0.164.0 & npm \\
-CCManager & 4.4.9 & npm \\
-Mermaid CLI & 12.0.0(puppeteer 25.16.0) & npm(\code{/opt} に入れる) \\
-GitHub CLI & 2.103.2 & リリースの .deb(SHA256)、hold \\
+Node.js & 24.22.3 & 公式の tar.xz(SHA256) \\
+Claude Code & 2.1.326-1 & 公式 apt、hold \\
+Codex & 0.172.0 & npm \\
+CCManager & 4.4.11 & npm \\
+Mermaid CLI & 12.2.0(puppeteer 25.19.0) & npm(\code{/opt} に入れる) \\
+GitHub CLI & 2.106.0 & リリースの .deb(SHA256)、hold \\
 Gitea CLI & 0.16.0 & dl.gitea.com のバイナリ(SHA256) \\
-uv & 0.13.5 & リリースの tar(SHA256) \\
-mise & 2026.10.18 & リリースの tar(SHA256) \\
-OpenCode & 1.19.4 & npm \\
-GitHub Copilot CLI & 1.0.103 & npm \\
-Antigravity CLI & 1.4.6 & リリースの tar(SHA256) \\
-Ollama & 0.40.13 & リリースの tar(SHA256) \\
+uv & 0.13.10 & リリースの tar(SHA256) \\
+mise & 2026.11.14 & リリースの tar(SHA256) \\
+OpenCode & 1.19.6 & npm \\
+GitHub Copilot CLI & 1.0.117 & npm \\
+Antigravity CLI & 1.5.19 & リリースの tar(SHA256) \\
+Ollama & 0.40.19 & リリースの tar(SHA256) \\
 Ollama のモデル & 固定しない & ollama.com(初めて取得したときの版。その後は更新しない) \\
-AWS CLI & 2.38.5 & 公式の zip(PGP 署名を確かめた SHA256) \\
-Google Cloud CLI & 590.0.1 & Google の apt、hold \\
-Azure CLI & 2.91.0 & Microsoft の apt、hold \\
-Docker & 29.9.2 ほか & 公式 apt、hold \\
-Orca & 1.4.237 & リリースの .deb(SHA256)、hold \\
-VS Code & 1.143.1 & Microsoft の apt、hold \\
+AWS CLI & 2.42.5 & 公式の zip(PGP 署名を確かめた SHA256) \\
+Google Cloud CLI & 594.0.1 & Google の apt、hold \\
+Azure CLI & 2.93.0 & Microsoft の apt、hold \\
+Docker & 29.10.1 ほか & 公式 apt、hold \\
+Orca & 1.4.281 & リリースの .deb(SHA256)、hold \\
+VS Code & 1.148.0 & Microsoft の apt、hold \\
 VS Code の拡張機能 & 72-editors.sh の先頭 & Marketplace(版を指定。依存で入るものは入れたときの最新) \\
-Zed & 1.25.3 & リリースの tar(SHA256) \\
+Zed & 1.30.2 & リリースの tar(SHA256) \\
 Zed の拡張機能 & 固定しない & zed.dev(初めて入れたときの最新。その後は更新しない) \\
 Google Chrome & 固定しない & Google の apt、自動更新 \\
-Clipboard Indicator & 71 & extensions.gnome.org(SHA256) \\
+Clipboard Indicator & 74 & extensions.gnome.org(SHA256) \\
 Xfce Terminal、python-is-python3、Atril、Neovim、passt、NUT(UPS)、Samba、Intel の VA-API(full 版)、Mesa の Vulkan ほか & Ubuntu の版 & Ubuntu の apt(OS の更新に任せる) \\
 NVIDIA のドライバー(NVIDIA の GPU があるとき) & Ubuntu が推奨する版 & インストーラーの ubuntu-drivers \\
 \bottomrule

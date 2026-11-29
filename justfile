@@ -30,7 +30,7 @@ iso out="build/agent-host.iso" +envs=env:
 # shellcheck と構文の検査
 lint:
     scripts/local/in-ubuntu.sh shellcheck shellcheck bash -c 'shellcheck -x scripts/*.sh scripts/lib/*.sh scripts/post-install/*.sh scripts/first-login/*.sh scripts/local/*.sh scripts/notify/agent-host-diskcheck scripts/notify/agent-host-ups-notify scripts/migrate/agent-host-* scripts/passwd/agent-host-passwd examples/fleet/scripts/*.sh'
-    scripts/local/in-ubuntu.sh python3 python3 python3 -c 'import ast; [ast.parse(open(f, encoding="utf-8").read(), f) for f in ("scripts/notify/agent-notify", "scripts/perf/agent-host-perf", "scripts/render-autoinstall.py", "scripts/post-install/mozc-config.py", "scripts/local/gen-cover.py", "scripts/local/guide-check.py", "tests/test_render.py", "tests/test_agent_home.py", "tests/test_backup.py", "tests/test_notify.py", "tests/test_perf.py", "tests/test_envs.py", "tests/test_mozc_config.py")]'
+    scripts/local/in-ubuntu.sh python3 python3 python3 -c 'import ast; [ast.parse(open(f, encoding="utf-8").read(), f) for f in ("scripts/notify/agent-notify", "scripts/perf/agent-host-perf", "scripts/render-autoinstall.py", "scripts/post-install/mozc-config.py", "scripts/local/gen-cover.py", "scripts/local/guide-check.py", "scripts/local/versions.py", "tests/test_render.py", "tests/test_agent_home.py", "tests/test_backup.py", "tests/test_notify.py", "tests/test_perf.py", "tests/test_envs.py", "tests/test_mozc_config.py")]'
     @echo "検査は問題ない"
 
 # env.yaml の検査と、/opt/agent-host に置くものの試験(tests/。ホストは要らない)
@@ -44,6 +44,10 @@ guide:
 # 手順書の PDF を作り、余白へのはみ出しがないかを確かめる(ログの Overfull、コマンドの枠の長い行、ページの画像の余白)
 guide-check: guide
     scripts/local/guide-check.sh
+
+# 固定している版と上流の最新を並べる(読むだけ。リリースを始める前に見直す。docs/release.md)
+versions:
+    scripts/local/in-ubuntu.sh "python3" "python3" python3 scripts/local/versions.py
 
 # リリースの前の確認(release か hotfix のブランチで、コミット済みであること、検査と PDF の作成が通ること)。手順は docs/release.md
 release-check:

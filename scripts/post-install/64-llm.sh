@@ -15,8 +15,8 @@ load_env
 
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
 # Ollama: リリースの tar(CUDA と Vulkan のライブラリを含む)を SHA256(GitHub API の digest)で照合する
-OLLAMA_VERSION=0.40.13
-OLLAMA_SHA256=c9490e0f520be21271d969e6703f012268b1d39f8b70dd58854e5bfef7a75bb6
+OLLAMA_VERSION=0.40.19
+OLLAMA_SHA256=8eb99f9dd91c82f4c51a2c891415bfbdf07bd43f627d82514c47dfd613d2070f
 
 mode="${AH_LLM_MODE:-none}"
 unit=agent-host-ollama.service
