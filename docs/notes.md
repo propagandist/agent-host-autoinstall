@@ -12,7 +12,7 @@
 - v0.2.0 から、`just test`(Docker の中の試験)、`just verify`(ホストの項目。v0.3.0 で 190 項目あまり)、`just verify-rdp`、`just vm-test`(VM に入れなおしからの通し。VirtualBox か QEMU/KVM)で機械的に確かめている
 - v0.3.0 から、`just vm-test` は利用者 2 人の env で通す(1 人目のセッションを落とし、2 人目が続くことも確かめる)
 - 2026-10-28 から、エージェントのホスト(env.yaml の `vm`)の QEMU/KVM(qemu-system-x86 10.2.1、OVMF 2025.11、q35、virtio のディスク、CPU 2、メモリ 4GB)でも `just vm-test` を回す
-- 実機ではまだ確かめていない(下の「確認できていないこと」)
+- 実機では、v0.3.2 の日本語入力と gnome-shell の修正と、エージェントのホストの `vm` で `just vm-test` を回せることを確かめた。そのほかの実機での確認は、下の「確認できていないこと」
 
 ## 設計で決めたこと
 
@@ -102,7 +102,7 @@ SPEC.md §9 の未確定事項から始めた調査と、機能を足したと�
 - Ubuntu 24.04 以降は特権のないユーザー名前空間を AppArmor で制限しているが、deb で入れた rootlesskit のプロファイルは apparmor パッケージに含まれる(Docker の公式文書)
 - 26.04 で上の手順が通り、hello-world が動くことを VirtualBox の新規インストールで確認済み。1024 未満のポートを待ち受けられないなど rootless の制限がある
 - subuid/subgid は useradd が割り当てる。Ubuntu 26.04 の `/etc/login.defs` は `SUB_UID_COUNT 65536`(SUB_GID_COUNT も同じ)で、useradd は既存の行と重ならない範囲を取る。65-docker.sh は行がなければ止まるだけで、自動では足さない(2026-10-27、#29)
-- verify は利用者ごとに、pasta の設定(`systemctl --user show docker.service -p Environment`)と `hello-world` の実行を見る。hello-world は手元になければ取得し、終わったら消す(verify は読むだけという原則の例外)。取得できないとき(Docker Hub の回数の制限、プロキシ)は ✗ ではなく未検証にする。デーモンの取得も rootlesskit の名前空間から pasta を通るので、取得できればデーモン側の通信も確かめたことになる。コンテナからの通信(`wget`)は見ない。ほかに、passt が入っていること、`/etc/subuid`・`/etc/subgid` の範囲どうしが重ならず利用者ごとに 65536 個以上あること、外した利用者の dockerd・rootlesskit・containerd が動いていないこと(10-users.sh が user@ を止める)を見る(2026-10-27、#29。静的に書いたもので、VM ではまだ流していない)
+- verify は利用者ごとに、pasta の設定(`systemctl --user show docker.service -p Environment`)と `hello-world` の実行を見る。hello-world は手元になければ取得し、終わったら消す(verify は読むだけという原則の例外)。取得できないとき(Docker Hub の回数の制限、プロキシ)は ✗ ではなく未検証にする。デーモンの取得も rootlesskit の名前空間から pasta を通るので、取得できればデーモン側の通信も確かめたことになる。コンテナからの通信(`wget`)は見ない。ほかに、passt が入っていること、`/etc/subuid`・`/etc/subgid` の範囲どうしが重ならず利用者ごとに 65536 個以上あること、外した利用者の dockerd・rootlesskit・containerd が動いていないこと(10-users.sh が user@ を止める)を見る(2026-10-27、#29。2026-11-06 に利用者 2 人の VM の `just vm-test` で、hello-world・pasta・subuid/subgid の項目が 2 人とも通った)
 
 ### 専用の PC を置く理由(2026-10-25 の調査)
 
@@ -697,7 +697,7 @@ develop の f0007d9 を `just vm-test` で入れた QEMU/KVM の VM(CPU 2、メ�
 - AMD の GPU: エージェントが出力を続けているときの電力と、短くクロックが上がる原因、`POWER_SAVING` の効果(#57)
 - 実機の GPU で RDP の画面を符号化すること(Intel の full 版の VA-API、AMD の Mesa、NVIDIA のドライバーと NVENC。Secure Boot のときの NVIDIA)
 - 利用者ごとのヘッドレスのセッションで: TPM のある機械で RDP の認証情報がどこに入るか(TPM に入るとホームの credentials.ini がなく、移行で移らない)、ヘッドレスでも GPU で符号化されるか、Clipboard Indicator が効くか(段 0 の 7)、2 人目以降の Orca Mobile のポート(段 0 の 9)、0.2 のホストから just update で上げたときの移り変わり(seat0 のセッションを終わらせてヘッドレスに移る)
-- 利用者 2 人の VM で、それぞれの rootless Docker で `docker run --rm hello-world` と `docker run --rm alpine:3 wget -qO- http://example.com` が通ること、env.yaml から外した利用者の Docker が止まること、#29 で足した verify の項目が `just vm-test` で通ること(#29)
+- 利用者 2 人の VM で、それぞれの rootless Docker のコンテナから外へ通信できること(`docker run --rm alpine:3 wget -qO- http://example.com`)と、env.yaml から外した利用者の Docker が止まること。hello-world と、#29 で足した verify の項目は `just vm-test` で通った(#29)
 - rootless Docker のコンテナの中でメモリが詰まったとき、systemd-oomd がほかのコンテナも一緒に止めるか(Orca の端末は 1 つずつ止まることを VM で確かめた)
 - 利用者が複数のとき、長く強いメモリの圧迫で、メモリを使っていない側の利用者の単位を systemd-oomd が止めることがあるか(VM の 2 人では、使った側だけが止まった)
 - UPS の netclient を実際の NUT サーバーにつなぐこと。USB の HID の UPS を GNOME の upower も見て、電池が少ないときに GNOME が別の動作をしないか
