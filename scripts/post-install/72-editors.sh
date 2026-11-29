@@ -8,7 +8,7 @@ load_env
 
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
 # VS Code: Microsoft の公式 apt リポジトリ(過去の版も残る)から版を指定して入れ、hold する
-VSCODE_VERSION=1.143.1-1792691907
+VSCODE_VERSION=1.148.0-1795526052
 MICROSOFT_KEY_FPR=BC528686B50D79E339D3721CEB3E94ADBE1229CF
 # VS Code の拡張機能(Marketplace の正式版のうち、VS Code の上の版で使える最新。ID@版)
 VSCODE_EXTENSIONS=(
@@ -38,8 +38,8 @@ VSCODE_EXT_GCP=GoogleCloudTools.cloudcode@2.41.0
 VSCODE_EXT_AZURE=ms-azuretools.vscode-azureresourcegroups@0.13.2
 VSCODE_EXT_TERRAFORM=HashiCorp.terraform@2.40.0
 # Zed: リリースの tar を SHA256(GitHub API の digest)で照合して /opt に置く
-ZED_VERSION=1.25.3
-ZED_SHA256=35f9115acd8b4c3bea6ed20f7c9b6ec8f1d2c2dd5a1cc438d552167b5ed4b342
+ZED_VERSION=1.30.2
+ZED_SHA256=210e6a08dc5343123254dfa9b9dd7a6e828e6ac2b10f98cd4ed1bd7d68cca2df
 # Zed の拡張機能(zed.dev の ID。版は指定できない)。Python(basedpyright と Ruff)・JavaScript・TypeScript・YAML・JSON・Markdown・Go・Rust・Bash、
 # ESLint・Prettier・EditorConfig には Zed が最初から対応している。Claude Code と Codex はエージェントの画面から使える
 ZED_EXTENSIONS=(toml dockerfile docker-compose html make sql env git-firefly)

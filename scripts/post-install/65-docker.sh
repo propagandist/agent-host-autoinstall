@@ -8,10 +8,10 @@ load_env
 
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
 # 公式リポジトリには過去の版も残るので、版を指定して入れ、apt-mark hold する
-DOCKER_VERSION="5:29.9.2-1~ubuntu.26.04~resolute"
-CONTAINERD_VERSION="2.4.2-3~ubuntu.26.04~resolute"
-BUILDX_VERSION="0.38.1-1~ubuntu.26.04~resolute"
-COMPOSE_VERSION="5.6.1-1~ubuntu.26.04~resolute"
+DOCKER_VERSION="5:29.10.1-1~ubuntu.26.04~resolute"
+CONTAINERD_VERSION="2.4.2-4~ubuntu.26.04~resolute"
+BUILDX_VERSION="0.39.1-1~ubuntu.26.04~resolute"
+COMPOSE_VERSION="5.8.1-1~ubuntu.26.04~resolute"
 DOCKER_KEY_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 
 # rootless に要るもの(newuidmap/newgidmap と、ユーザーの D-Bus)

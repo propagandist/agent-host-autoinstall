@@ -9,32 +9,32 @@ load_env
 # --- 固定するバージョン(上げるときはここと手順書の付録「固定しているバージョン」を直す) ---
 # Node.js: 公式の tar.xz を /opt に展開する(apt を経由しないので勝手に上がらない)
 # v24 は 2026-10-20 に Maintenance LTS。v26 は 2026-10-28 に Active LTS になる予定
-NODE_VERSION=24.22.1
-NODE_SHA256=6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6
-CODEX_VERSION=0.164.0
+NODE_VERSION=24.22.3
+NODE_SHA256=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
+CODEX_VERSION=0.172.0
 # CCManager: Orca が使えないときに端末で使う予備の TUI(npm)
-CCMANAGER_VERSION=4.4.9
+CCMANAGER_VERSION=4.4.11
 # Mermaid CLI(mmdc): Mermaid の図を SVG・PNG・PDF に描き出す(npm)。puppeteer は peerDependencies なので、
 # npm_global では入れたときの最新になる。版を書いて /opt に入れる。ブラウザは 75-chrome.sh の Google Chrome を使う
-MERMAID_CLI_VERSION=12.0.0
-PUPPETEER_VERSION=25.16.0
+MERMAID_CLI_VERSION=12.2.0
+PUPPETEER_VERSION=25.19.0
 # Claude Code: 公式 apt リポジトリから入れ、apt-mark hold で固定する
 # (パッケージマネージャー経由の導入では Claude Code は自動更新しない。公式ドキュメントで確認済み)
-CLAUDE_CODE_VERSION=2.1.308-1
+CLAUDE_CODE_VERSION=2.1.326-1
 CLAUDE_CODE_KEY_FPR=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
 # GitHub CLI: 公式 apt リポジトリには最新版しかないので、リリースの .deb を SHA256 で照合して入れ、hold する
 # (SHA256 はリリースの gh_<ver>_checksums.txt)
-GH_VERSION=2.103.2
-GH_SHA256=30463d8e1fdce73f178f76b0082b7ab0657b0740b87274890e831def647ca979
+GH_VERSION=2.106.0
+GH_SHA256=d76d387b8fe7619b9b7bfdf40883fa2b38f6e80cf773a3f4b1fcd5e8070ab346
 # Gitea CLI(tea): dl.gitea.com の単体のバイナリを SHA256 で照合する(SHA256 は同じ場所の .sha256)
 TEA_VERSION=0.16.0
 TEA_SHA256=9c142c8a0b31485eea2387031c1c404f12b7141075eb4ffbd7ced49441590636
 # uv(Python のパッケージ管理)と mise(プロジェクトごとの言語のバージョン)。リリースの tar を SHA256 で照合する
 # (SHA256 は GitHub API のアセットの digest)
-UV_VERSION=0.13.5
-UV_SHA256=f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
-MISE_VERSION=2026.10.18
-MISE_SHA256=0d41b60745a6273a80089c86f80d8729042d2f57f87fda70aecc7d1c3ffbd3be
+UV_VERSION=0.13.10
+UV_SHA256=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+MISE_VERSION=2026.11.14
+MISE_SHA256=42a3ff51c24b4315d679a07bbc598e299dda12fea0dfc0d6f90a543495834831
 
 # エージェントがよく使う道具
 #   ビルド: build-essential、python3-dev、pkg-config、libssl-dev(pip / npm のネイティブのモジュール)
