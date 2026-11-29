@@ -14,6 +14,7 @@
 - なし
 
 ### 変更
+- 固定している版を上げた。Antigravity CLI 1.5.20。ほかは上流の最新と同じ(2026-11-29 の `just versions`)
 - RDP のデーモン(gnome-remote-desktop)を、利用者のセッション(gnome-shell)が立ってから起動する。AMD の GPU の実機で、デーモンが Wayland より先に起動して EGL を初期化できず、記録を残さずに CPU で符号化していた。順序が原因かは実機でまだ確かめておらず、効き目は実機に反映してから見る(#53。docs/notes.md)
 - 自動起動の Orca の窓を最大化する(`/opt/agent-host/first-login/orca-start.sh`。`wmctrl` を入れる)。誰もつないでいないときに起動するので、最小の 600×400 で開き、つないでも広がらなかった(#83)
 - `just test` は、手元が Linux でもいつも Docker の中で root として流す。root の要る試験(移行・通知・利用者のホーム・Samba)を飛ばしたまま OK になっていた。`just release-check` は、飛ばした試験があれば失敗にする(#69)
