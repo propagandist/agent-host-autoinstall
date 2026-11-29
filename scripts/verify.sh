@@ -497,6 +497,8 @@ user_checks() {
     # Wayland だと、つないでいないセッションで gnome-shell と CPU を使い続ける(#50)
     check "Orca を X11 で起動する" grep -qx 'Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11' \
         "$AGENT_HOME/.config/autostart/orca.desktop"
+    check "Dock から起動した Orca も X11" grep -qx 'Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11 %U' \
+        /usr/local/share/applications/orca-ide.desktop
     check "既定のブラウザが Chrome" grep -q 'x-scheme-handler/https=google-chrome.desktop' "$AGENT_HOME/.config/mimeapps.list"
     check "PDF の既定のアプリが Atril" grep -q '^application/pdf=atril.desktop' "$AGENT_HOME/.config/mimeapps.list"
 

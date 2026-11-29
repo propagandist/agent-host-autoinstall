@@ -21,6 +21,20 @@ fi
 apt-mark hold orca-ide
 log "Orca $ORCA_VERSION を入れて hold した"
 
+# Dock やアプリの一覧から起動したときも X11 にする(理由は下の自動起動のコメント)。パッケージの orca-ide.desktop は
+# Exec=/opt/Orca/orca-ide %U で Wayland になり、利用者が一度 Orca を終わらせて開きなおすと #50 が戻った(0.4.1 の確認で見つけた)。
+# 同じ名前で /usr/local/share/applications に置くと /usr/share より先に読まれ、Dock の登録(orca-ide.desktop)もこれを指す。
+# Exec の行だけを替え、ほかはパッケージの版に合わせる
+desktop_new="$(mktemp)"
+sed 's|^Exec=.*|Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11 %U|' \
+    /usr/share/applications/orca-ide.desktop >"$desktop_new"
+if ! cmp -s "$desktop_new" /usr/local/share/applications/orca-ide.desktop; then
+    install -D -m 644 "$desktop_new" /usr/local/share/applications/orca-ide.desktop
+    command -v update-desktop-database >/dev/null && update-desktop-database /usr/local/share/applications || true
+    log "Dock から起動した Orca も X11 にした(/usr/local/share/applications/orca-ide.desktop)"
+fi
+rm -f "$desktop_new"
+
 # 自動起動。/usr/bin/orca-ide は CLI 用のシムなので、GUI 本体の /opt/Orca/orca-ide を書く
 # X11(Xwayland)で起動する。Wayland のままだと、一度も RDP でつないでいない(画面がない)セッションで、Orca が
 # gnome-shell に wl_display.sync を 1 秒に約 6400 回送り続け、2 つで CPU 1 つを使い切った(#50。VirtualBox で確認)。

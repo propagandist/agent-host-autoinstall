@@ -34,6 +34,7 @@ git config gitflow.prefix.versiontag v
 `just vm-test` のための試験用の env.yaml を `build/test/env.yaml` に作る(build/ はコミットされない)。Ubuntu の ISO は `just fetch-iso` で build/ に取得しておく。
 
 - `lan_cidrs` に VM の NAT の `10.0.2.0/24`(VirtualBox も QEMU の user モードも同じ)を入れる(VM の 22 は手元の PC の 127.0.0.1:2222 に、RDP の 3389〜3392 は 127.0.0.1:13389〜13392 に転送する)
+- `keyboard_layout` は、確かめる人の手元のキーボードに合わせる(日本語キーボードなら `jp`)。`us` のまま日本語キーボードの mstsc からつなぐと、半角/全角キーが `` ` `` として届き、押しっぱなしのまま入り続ける
 - `users` は 2 人以上にし、`port` は 3389〜3392 にする(vm-test は 1 人目のセッションを落とし、2 人目が続いていることも確かめる)。`dev_ports` は `port` と重ねない(例 `3000:3099`)
 - 同じ Windows から mstsc で 2 人分を同時につなぐときは、2 つ目を `127.0.0.2:<転送先のポート>` にする(127.0.0.1 への 2 つ目は mstsc が「既に進行中のコンソール セッション」で止める)。VirtualBox の転送も 127.0.0.2 に足す(`VBoxManage controlvm <VM> natpf1 "<名前>,tcp,127.0.0.2,<ポート>,,<ポート - 10000>"`)
 - 試験用の鍵を作り(`ssh-keygen -t ed25519 -f build/test/id_ed25519 -N ""`)、公開鍵を `sysadmin.ssh_authorized_keys` に入れる
