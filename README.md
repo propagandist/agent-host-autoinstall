@@ -52,7 +52,7 @@ VirtualBox の仮想マシンで、無人インストールから RDP の接続�
 - 入れる先の PC: x86_64、メモリ 32GB 以上を推奨(利用者 1 人あたり、セッションに 0.5〜1GB とエージェント・ビルドの分)、有線 LAN。モニターとダミープラグは要らない。GPU は Intel の第 6 世代以降の内蔵 GPU か AMD を勧める(RDP の画面を GPU で符号化する)
 - 手元の PC: [just](https://just.systems/) と、次のどちらか
   - Docker(Linux の道具を Docker の Ubuntu の中で動かす。Windows では Git Bash と Docker Desktop)
-  - Linux なら `xorriso`・`python3-yaml`・`shellcheck`(`just test` には `git`・`zstd` も)
+  - Linux なら `xorriso`・`python3-yaml`・`shellcheck`(`just test` は root の試験もあるので、Linux でもいつも Docker で動かす)
   - ほかに、手順書の PDF(`just guide`)は Docker、`just verify-rdp` は FreeRDP(なければ Docker)、`just vm-test` は VirtualBox か QEMU/KVM(エージェントのホストでは `env.yaml` の `vm`)、`just win-vm`(Windows 11 の VM)は QEMU/KVM と swtpm(同じく `vm`)
 - (任意)Samba。利用者が手元のエクスプローラーで自分のホームをネットワーク ドライブとして開き、ファイルをやり取りする(`env.yaml` の `samba`。パスワードは RDP と同じで、本人が `agent-host-passwd` で一緒に変える)
 - (任意)ローカル LLM。このホストの Ollama か、LAN の Ollama のサーバーを、Claude Code・Codex・OpenCode から使う(`env.yaml` の `llm`。このホストで動かすならメモリを足す)

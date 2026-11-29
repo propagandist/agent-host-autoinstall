@@ -39,13 +39,16 @@ rm -f "$desktop_new"
 # X11(Xwayland)で起動する。Wayland のままだと、一度も RDP でつないでいない(画面がない)セッションで、Orca が
 # gnome-shell に wl_display.sync を 1 秒に約 6400 回送り続け、2 つで CPU 1 つを使い切った(#50。VirtualBox で確認)。
 # X11 の Chromium は GTK の入力モジュールで日本語を受ける。既定では im-ibus(fcitx5 の IBus の口)を選び、
-# 変換は効くが未確定の文字が欄に出なかったので、fcitx5 のモジュールを指定する(どちらも VirtualBox で確認)
+# 変換は効くが未確定の文字が欄に出なかったので、fcitx5 のモジュールを指定する(どちらも VirtualBox で確認)。
+# 起動は first-login/orca-start.sh に任せ、最初の窓を最大化する(つなぐ前の小さな画面で 600×400 で開くため。#83)。
+# 最大化は wmctrl でウィンドウ マネージャーに頼む
+apt-get install -y wmctrl
 setup_orca() {
-    write_agent_file 644 "$AGENT_HOME/.config/autostart/orca.desktop" <<'EOF'
+    write_agent_file 644 "$AGENT_HOME/.config/autostart/orca.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Orca
-Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11
+Exec=$AH_ROOT/first-login/orca-start.sh
 X-GNOME-Autostart-enabled=true
 EOF
     log "$AGENT_USER の Orca の自動起動を設定した"

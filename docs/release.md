@@ -39,7 +39,7 @@ git config gitflow.prefix.versiontag v
 - 同じ Windows から mstsc で 2 人分を同時につなぐときは、2 つ目を `127.0.0.2:<転送先のポート>` にする(127.0.0.1 への 2 つ目は mstsc が「既に進行中のコンソール セッション」で止める)。VirtualBox の転送も 127.0.0.2 に足す(`VBoxManage controlvm <VM> natpf1 "<名前>,tcp,127.0.0.2,<ポート>,,<ポート - 10000>"`)
 - 試験用の鍵を作り(`ssh-keygen -t ed25519 -f build/test/id_ed25519 -N ""`)、公開鍵を `sysadmin.ssh_authorized_keys` に入れる
 - sudo のパスワードは、実行したときに聞かれる(環境変数 `AGENT_HOST_SUDO_PASSWORD` でも渡せる)
-- `editors`・`agents`・`clouds` などは、確かめたいものをすべて選んでおく
+- `editors`・`agents`・`clouds` などは、確かめたいものをすべて選んでおく。`samba: true` にする(vm-test の段 5 が Samba を確かめる)
 - VM の名前・CPU・メモリなどは環境変数で変えられる(`scripts/local/vm-test.sh` の先頭)。Windows で Hyper-V(Docker Desktop)と共存させると、CPU 2 つ以上でゲストが止まった(docs/notes.md)ので、VirtualBox の既定は CPU 1(QEMU は 2)
 
 VM の道具は自動で選ぶ(`AGENT_HOST_VM_BACKEND` で `virtualbox` か `qemu` に決められる)。VBoxManage があれば VirtualBox、なくて QEMU と `/dev/kvm` があれば QEMU/KVM。
@@ -74,10 +74,13 @@ VM の道具は自動で選ぶ(`AGENT_HOST_VM_BACKEND` で `virtualbox` か `qem
 5. release ブランチのスクリプトで VM に新しく入れなおし、受け入れテスト(docs/acceptance-test.md)を行う。直したら release ブランチにコミットし、4 をやりなおす(VM の確かめなおしは下のとおり)
    ```sh
    just vm-test          # 入れなおし → verify・verify-rdp(全員) → 電源を切って戻るか → 1 人目のセッションが落ちて、その人だけ戻るか
+                         # → 機能ごとの確認(ホームの隔離、Samba、パスワードの変更、just update のあと)
    ```
    VM での確認は、版ごとにこの 1 回にまとめる(feature ブランチでは流さない。CLAUDE.md の「検証」)。同じ VM のまま、このマイルストーンの Issue の受け入れ基準のうち「(リリースの VM で)」と書いたものも行う。VM は 6 の仕上げまで止めない。ここで見つかったものを直したら、入れ方(autoinstall.yaml、late-commands、setup-provision.sh・provision.sh)に触れていなければ、同じ VM に `just update` を当てて `AGENT_HOST_VM_REUSE=1 just vm-test` で確かめる。入れ方に触れたら入れなおす。文書だけなら流さない。どのコミットで入れなおし、どれを update で確かめたかを CHANGELOG の「確認した環境」に書く
 
-   通ったら、残りの人が確かめるもの(RDP の画面と日本語入力、エージェントが動くこと、切断しても続くこと、2 人で同時に RDP できること、互いのホームが読めないこと、本人が RDP のパスワードを変えられること)を RDP で行う
+   vm-test の段 5 は、互いのホームが読めないこと、Samba(試験の env が `samba: true` のとき)、1 人目のパスワードの変更と、そのあとの `just update` を機械で確かめる(終わったら 1 人目を仮のパスワードに戻す)。
+
+   通ったら、残りの人が確かめるもの(RDP の画面と日本語入力、エージェントが動くこと、切断しても続くこと、2 人で同時に RDP できること)を RDP で行う。手元の Windows から全員同時につなぐ一式は `just rdp-check` で作る(build/rdp-check/ を手元の Windows に写し、`rdp-check.cmd <エージェントのホスト>` を開く。SSH のトンネル、試験の仮のパスワードの `cmdkey`、全員の mstsc をまとめて開き、終わったら認証情報を消す)
 6. 仕上げる(main へのマージ、タグ、develop への戻し)
    ```sh
    git flow release finish -m "v0.1.0" 0.1.0
