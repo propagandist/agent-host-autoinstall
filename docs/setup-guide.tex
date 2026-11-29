@@ -337,7 +337,7 @@ gh auth status           # RDP で入った自分(利用者)のデスクトッ�
 \subsection{起動の流れ}
 \begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[node distance=5mm and 6mm]
+\begin{tikzpicture}[node distance=5mm and 5mm]
   \node[box] (power) {電源\\[-1pt]{\scriptsize 停電からの復帰も}};
   \node[box,right=of power] (boot) {GRUB ・ systemd};
   \node[once,right=of boot] (prov) {構成サービス\\[-1pt]{\scriptsize 初回だけ}};
@@ -347,9 +347,10 @@ gh auth status           # RDP で入った自分(利用者)のデスクトッ�
   \node[box,left=of rdp] (orca) {Orca 起動};
   \draw[flow] (power) -- (boot); \draw[flow] (boot) -- (prov); \draw[flow] (prov) -- (gdm);
   \draw[flow] (gdm) -- (gnome); \draw[flow] (gnome) -- (rdp); \draw[flow] (rdp) -- (orca);
-  \node[box,draw=cautioncol,fill=cautionbg,right=7mm of gnome] (watch) {systemd\\[-1pt]{\scriptsize 落ちたその人だけ立てなおす}};
-  \draw[flow,draw=cautioncol,dashed] (watch) |- node[lbl,pos=0.25,right] {約 15 秒} (gnome.north east);
-  \draw[flow,draw=cautioncol,dashed] (gnome) -- node[lbl,above] {落ちる} (watch);
+  \node[box,draw=cautioncol,fill=cautionbg,right=9mm of gnome] (watch) {systemd\\[-1pt]{\scriptsize 落ちたその人だけ立てなおす}};
+  % 落ちたら右の systemd へ、立てなおしは上を回ってセッションへ戻す(GDM からの矢印と重ねない)
+  \draw[flow,draw=cautioncol,dashed] (gnome.east) -- node[lbl,below] {落ちる} (watch.west);
+  \draw[flow,draw=cautioncol,dashed] (watch.north) -- ++(0,3.5mm) -| node[lbl,pos=0.25,above] {約 15 秒} ([xshift=-8mm]gnome.north east);
 \end{tikzpicture}
 \caption{起動から RDP まで。点線の箱は初回だけ動く。セッションは利用者の数だけ並んで立つ}
 \end{figure}
