@@ -56,6 +56,9 @@ for u in $members; do
     fi
     if [ -d "/run/user/$(id -u "$u")" ]; then
         systemctl stop "user@$(id -u "$u").service" || true
+        # Orca の端末の対話の bash は SIGTERM を無視するので、止めるのが既定の 5 秒を超えて SIGKILL になり、
+        # unit が failed で残る(止まってはいる。verify の「失敗した unit」に出る)。止めたので失敗の記録を消す
+        systemctl reset-failed "user@$(id -u "$u").service" 2>/dev/null || true
     fi
 done
 
