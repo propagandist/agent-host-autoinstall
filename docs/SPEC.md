@@ -127,7 +127,7 @@ late-commands は同梱スクリプトを `/opt/agent-host` に置き、初回�
 - root は利用者のホームの中を root で読み書きしない(`agent_run`・`write_agent_file`。利用者の置いたリンクをたどってホームの外を書き換えないため)
 - 手元の一時ファイル(写した env.yaml、ISO など)は、実行ごとの `build/.run.XXXXXX` に置き、終わったら消す
 - 実機の構成は、別の非公開リポジトリ(構成リポジトリ)で管理できるようにする(docs/fleet.md)。env.yaml は複数のファイルを重ねて使え(共通 + ホスト)、知らないキーはエラーにする。リポジトリの外の env.yaml も扱える。置いた版(道具の版、構成の版、作った日時)をホストの `/opt/agent-host/BUILD-INFO`、構成が最後まで成功した版を `/var/lib/agent-host/BUILD-INFO.ok` に残し、実行中の印 `provision-incomplete` で失敗・中断を見分ける。`just status`・`just facts`・`just verify` で見せる
-- 受け入れテストのうち人が見なくても判定できるものは、機械で確かめられるようにする(docs/acceptance-test.md「機械で確かめる」)。env.yaml の検査の試験(`just test`)、ホストの構成の検査(`just verify`。読むだけ)、RDP の認証(`just verify-rdp`。仮のパスワードで通らなければ「未検証」、`--ask` で今のパスワード)、VM への入れなおし(2 人の env)から電源断・セッションの異常終了からの戻りまでの通し(`just vm-test`)
+- 受け入れテストのうち人が見なくても判定できるものは、機械で確かめられるようにする(docs/acceptance-test.md「機械で確かめる」)。env.yaml の検査の試験(`just test`)、ホストの構成の検査(`just verify`。読むだけ)、RDP の認証(`just verify-rdp`。仮のパスワードで通らなければ「未検証」、`--ask` で今のパスワード)、VM への入れなおし(2 人の env)から電源断・セッションの異常終了からの戻り、機能ごとの確認(ホームの隔離、Samba、パスワードの変更と just update のあと)までの通し(`just vm-test`)
 
 ## 7. 受け入れテスト
 1. USB からインストール → 手作業なしで完了する
@@ -140,7 +140,7 @@ late-commands は同梱スクリプトを `/opt/agent-host` に置き、初回�
 8. GNOME のセッションが落ちても、何もしなくてもその人のセッションと RDP が戻り、ほかの利用者は影響を受けない
 9. 利用者どうしは、互いのホームを読めない
 
-1・3・4(認証まで)・8 は `just vm-test` が VM で人手なしに行う。
+1・3・4(認証まで)・8 と、2 のパスワードの変更、9 のうち互いのホームが読めないことは `just vm-test` が VM で人手なしに行う。
 
 ## 8. 設計上の決定と理由
 
@@ -165,7 +165,7 @@ late-commands は同梱スクリプトを `/opt/agent-host` に置き、初回�
 
 調べた結果と、まだ確認できていない点は notes.md の「調査と検証の記録」と「確認できていないこと」に書く。
 - [済] Ubuntu Desktop 26.04 の autoinstall で、上記要件がすべて表現できるか(Server 版との差分)
-- [VM で済、実機は未] 26.04 で「利用者ごとのヘッドレスのセッション + 空パスワードキーリング + headless の RDP」が再起動後に確実に有効になるか(実機の GPU での符号化は未確認)
+- [VM で済、実機は未] 26.04 で「利用者ごとのヘッドレスのセッション + 空パスワードキーリング + headless の RDP」が再起動後に確実に有効になるか(実機の GPU での符号化は未確認。AMD の実機では CPU で符号化していた。原因は調べている。#53)
 - [済] headless の RDP の設定と認証情報を、root から `grdctl --headless` でスクリプト化できるか
 - [済] Orca .deb の入手 URL とバージョン固定・自動更新停止の方法
 - [済] Claude Code の Linux 上での推奨インストール方法(公式の apt リポジトリ)

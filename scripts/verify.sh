@@ -156,6 +156,8 @@ section "要らないものを止めた・消した"
 check "snapd がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' snapd 2>/dev/null | grep -q '^ii'"
 check "snapd を入れない設定" test -f /etc/apt/preferences.d/agent-host-no-snapd.pref
 check "スクリーンリーダー(orca)がない" test ! -e /usr/bin/orca
+check "wmctrl が入っている(Orca の窓を最大化する)" installed wmctrl
+check "x11-xkb-utils が入っている(Xwayland のキー配列を合わせる)" installed x11-xkb-utils
 check "kdump-tools がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' kdump-tools 2>/dev/null | grep -q '^ii'"
 check "crashkernel を予約しない(GRUB の設定)" bash -c "! grep -q crashkernel= /boot/grub/grub.cfg"
 check "起動画面(splash)を出さない(GRUB の設定)" bash -c "! grep -E '^[[:space:]]*linux[[:space:]]' /boot/grub/grub.cfg | grep -qw splash"
@@ -338,12 +340,22 @@ case "$gpu_vendor" in
     else
         ng "GPU($gpu_vendor)で H.264 を符号化できる(vainfo)" "vainfo --display drm --device $render に VAEntrypointEncSlice がない"
     fi
-    # RDP でつないだあとに、gnome-remote-desktop が VA-API を使い始めた記録が残る
-    if journalctl -b "_UID=$agent_uid" -o cat --no-pager 2>/dev/null | grep -q 'HWAccel.VAAPI\] Successfully initialized'; then
-        ok "RDP が GPU で符号化している(gnome-remote-desktop の記録)"
-    else
-        printf '  - RDP が GPU で符号化しているかは、RDP でつないだあとに確かめる(gnome-remote-desktop の記録がまだない)\n'
-    fi
+    # RDP でつないだあとに、gnome-remote-desktop が VA-API を使い始めた記録が残る。H.264 に対応したクライアントが
+    # つないだ記録があるのに成功の記録がなければ、CPU で符号化している(GPU の経路に入れないとき、
+    # gnome-remote-desktop は記録を残さずに CPU で符号化する。実機の AMD で起きた。原因は調べている。#53)
+    for u in $AH_USERS; do
+        use_user "$u"
+        # _COMM は 15 字で切れる
+        grd_log="$(journalctl -b "_UID=$agent_uid" _COMM=gnome-remote-de -o cat --no-pager 2>/dev/null || true)"
+        if grep -q 'HWAccel.VAAPI\] Successfully initialized' <<<"$grd_log"; then
+            ok "$u の RDP が GPU で符号化している(gnome-remote-desktop の記録)"
+        elif grep -q 'H264 (AVC420): true' <<<"$grd_log"; then
+            ng "$u の RDP が GPU で符号化している(gnome-remote-desktop の記録)" \
+                "H.264 のクライアントがつないだのに HWAccel.VAAPI の成功の記録がない(CPU で符号化している)"
+        else
+            printf '  - %s の RDP が GPU で符号化しているかは、H.264 のクライアントでつないだあとに確かめる(記録がまだない)\n' "$u"
+        fi
+    done
     ;;
 0x10de)
     # NVIDIA: プロプライエタリ ドライバーと NVENC(gnome-remote-desktop は CUDA と NVENC を使う)
@@ -495,8 +507,26 @@ user_checks() {
     # アプリ
     check "Orca の自動起動" test -f "$AGENT_HOME/.config/autostart/orca.desktop"
     # Wayland だと、つないでいないセッションで gnome-shell と CPU を使い続ける(#50)
-    check "Orca を X11 で起動する" grep -qx 'Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11' \
+    check "Orca を起動して最大化する(orca-start.sh)" grep -qx "Exec=$AH_ROOT/first-login/orca-start.sh" \
         "$AGENT_HOME/.config/autostart/orca.desktop"
+    check "自動起動の Orca を X11 で起動する" grep -q -- '--ozone-platform=x11' "$AH_ROOT/first-login/orca-start.sh"
+    # Orca が使う Xwayland のキー配列がホストと同じ(us のまま立つと、jp の台で半角/全角が ` になる。orca-start.sh)
+    xw="$(pgrep -u "$AGENT_USER" -x Xwayland | head -1 || true)"
+    if [ -n "$xw" ]; then
+        # shellcheck source=/dev/null
+        host_layout="$(. /etc/default/keyboard 2>/dev/null && echo "${XKBLAYOUT%%,*}")"
+        xw_display="$(tr '\0' '\n' <"/proc/$xw/cmdline" | sed -n 2p)"
+        xw_auth="$(tr '\0' '\n' <"/proc/$xw/cmdline" | grep -A1 -x -- -auth | tail -1)"
+        xw_symbols="$(as_agent env DISPLAY="$xw_display" XAUTHORITY="$xw_auth" xkbcomp -xkb "$xw_display" - 2>/dev/null |
+            grep -m1 xkb_symbols || true)"
+        if [[ "$xw_symbols" =~ \"pc[+_]${host_layout}[+_\(\"] ]]; then
+            ok "Xwayland のキー配列がホストと同じ(${host_layout})"
+        else
+            ng "Xwayland のキー配列がホストと同じ(${host_layout})" "${xw_symbols:-読めなかった}"
+        fi
+    else
+        printf '  - Xwayland がまだ動いていないので、キー配列は確かめない\n'
+    fi
     check "Dock から起動した Orca も X11" grep -qx 'Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11 %U' \
         /usr/local/share/applications/orca-ide.desktop
     check "既定のブラウザが Chrome" grep -q 'x-scheme-handler/https=google-chrome.desktop' "$AGENT_HOME/.config/mimeapps.list"

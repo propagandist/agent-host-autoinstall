@@ -14,7 +14,7 @@ AGENTS.md                   # ほかのエージェント向けに CLAUDE.md を
 LICENSE                     # Apache License 2.0(標準の全文のまま。書き足さない)
 NOTICE                      # 著作権者の表示(手順書の PDF の発行者もここから入れる)
 icon.png                    # Orca がプロジェクトを登録するときに拾うアイコン(256×256 の PNG。元は docs/icon.svg)
-justfile                    # 手元の PC での作業(ISO の作成、検査、ホストの状態・資源の使い方・更新・移行、性能の記録、手順書の PDF とはみ出しの検査、リリース前の確認)。just で一覧
+justfile                    # 手元の PC での作業(ISO の作成、検査、ホストの状態・資源の使い方・更新・移行、性能の記録、手順書の PDF とはみ出しの検査、リリース前の確認、画面の確認の一式)。just で一覧
 CHANGELOG.md                # 変更の記録(版ごと)
 .github/workflows/release.yml # タグの push で手順書の PDF を作り GitHub Release に付ける
 autoinstall/
@@ -25,7 +25,7 @@ build/                      # 手元の作業の出力(ISO、一時ファイル 
 scripts/
   build-usb.sh              # env.yaml を埋め込んだ autoinstall.yaml とスクリプトを入れた ISO を作る
   stage.sh                  # env.yaml から設定を作り /opt/agent-host に置くものをそろえる(build-usb.sh と just update が使う)
-  local/                    # just から呼ぶ手元用のスクリプト(in-ubuntu.sh: Linux の道具を Docker で、iso.sh: env.yaml の検査と ISO、host.sh: ホストの操作、envs.sh: 実行ごとの build/.run.XXXXXX に env.yaml を写す・BUILD-INFO、build-guide.sh: 手順書の PDF、guide-check.sh・guide-check.py: 手順書の PDF のはみ出しの検査、gen-cover.py: 表紙の絵を Gemini で作る、rdp-auth.sh: RDP の認証の確認、vm-test.sh: VM(VirtualBox か QEMU/KVM)での通しの試験、versions.py: 固定している版と上流の最新を並べる、win-vm.sh・win-vm/・qmp.py: Windows 11 の VM(QEMU/KVM)を立てて操作する)
+  local/                    # just から呼ぶ手元用のスクリプト(in-ubuntu.sh: Linux の道具を Docker で、iso.sh: env.yaml の検査と ISO、host.sh: ホストの操作、envs.sh: 実行ごとの build/.run.XXXXXX に env.yaml を写す・BUILD-INFO、build-guide.sh: 手順書の PDF、guide-check.sh・guide-check.py: 手順書の PDF のはみ出しの検査、gen-cover.py: 表紙の絵を Gemini で作る、rdp-auth.sh: RDP の認証の確認、rdp-check.sh: 手元の Windows の mstsc で vm-test の VM に全員でつなぐ一式、vm-test.sh: VM(VirtualBox か QEMU/KVM)での通しの試験、versions.py: 固定している版と上流の最新を並べる、win-vm.sh・win-vm/・qmp.py: Windows 11 の VM(QEMU/KVM)を立てて操作する)
   render-autoinstall.py     # stage.sh から呼ぶ。env.yaml を重ねて検査し(知らないキーはエラー)、autoinstall.yaml と env.sh を生成
   setup-provision.sh        # late-commands から呼ぶ。初回起動時の構成サービスを有効にするだけ
   provision.sh              # 構成サービスから呼ぶ。post-install/ を番号順に実行(手で再実行してよい)
@@ -66,8 +66,8 @@ scripts/
   perf/agent-host-perf      # 性能の記録と、まとめて見るスクリプト(sample・bench・report。/usr/local/bin に置く)
   migrate/                  # 環境を入れ替えるときの書き出し(agent-host-backup)と取り込み(agent-host-restore)
   passwd/agent-host-passwd  # 利用者が RDP と Samba のパスワードを一緒に変える(/usr/local/bin に置く)
-  first-login/              # 利用者ごと: first-login.sh(セッションを立てる前に、88 が利用者のバスで一度だけ。gsettings)、desktop-env.sh(セッションが立つたび。壁紙の色と Dock)
-tests/                      # just test(env.yaml の検査と stage.sh、利用者のホームへの書き込み、移行の書き出し、通知、性能の記録、一時ディレクトリ。root が要るものは Docker の中だけ)
+  first-login/              # 利用者ごと: first-login.sh(セッションを立てる前に、88 が利用者のバスで一度だけ。gsettings)、desktop-env.sh(セッションが立つたび。壁紙の色と Dock)、orca-start.sh(セッションが立つたび。Orca を起動して窓を最大化する)
+tests/                      # just test(run.py が流す。env.yaml の検査と stage.sh、利用者のホームへの書き込み、移行の書き出し、通知、性能の記録、一時ディレクトリ。いつも Docker の中で root として流す)
 examples/
   fleet/                    # 構成リポジトリのひな形(docs/fleet.md)
 docs/

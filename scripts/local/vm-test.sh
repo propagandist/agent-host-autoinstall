@@ -4,6 +4,9 @@
 #   2. 利用者全員の RDP が待ち受けるまで待ち、just verify と just verify-rdp
 #   3. 電源を切って(強制)起動しなおし、人手なしで戻るか(2 と同じ検査)
 #   4. 1 人目の gnome-shell を落とし、その人のセッションだけが立ちなおり、2 人目は続いているか(RDP の認証)
+#   5. 機能ごとの確認: 互いのホームが読めない、Samba(env.yaml の samba のとき。手元の Docker の smbclient から)、
+#      1 人目が agent-host-passwd でパスワードを変えると RDP と Samba の両方が新しい値になる、just update のあとも戻らない。
+#      終わったら 1 人目のパスワードを仮の値に戻す
 # VM が無ければ作る。あれば、ディスクを消して作りなおす(VM の中身はすべて消える)。
 #
 # 使い方: scripts/local/vm-test.sh <env.yaml>...(just vm-test)
@@ -23,7 +26,7 @@
 #   AGENT_HOST_VM_MEMORY      メモリ(MB。4096)
 #   AGENT_HOST_VM_TIMEOUT     インストールから RDP が待ち受けるまで待つ時間(分。120)
 #   AGENT_HOST_VM_REUSE       1 なら入れなおさず、動いている VM で 2(検査)から行う(手で直したあとの確かめなおし。
-#                             無人で最後まで通ったことにはならない)
+#                             無人で最後まで通ったことにはならない)。構成の途中なら、終わるまで待ってから検査する
 #   AGENT_HOST_VM_SSH_PORT    VM の SSH を転送する手元のポート(2222)
 #   AGENT_HOST_VM_RDP_PORT_OFFSET  VM の RDP(3389〜3392)と Samba(445)を転送する手元のポートのずれ
 #                             (10000 で 13389〜13392 と 10445)。
@@ -263,7 +266,15 @@ fi
 step "2. インストールと構成を待つ(最大 $timeout_min 分)"
 if [ "${AGENT_HOST_VM_REUSE:-}" = 1 ]; then
     record - "入れなおしは飛ばした(AGENT_HOST_VM_REUSE=1。無人で最後まで通ったことにはならない)"
-    check_all "今の VM"
+    # 入れなおしの途中で待つ側だけが止まったときも続けられるよう、構成の終わりと RDP の待ち受けを待つ
+    # (構成の途中で検査すると大きく ✗ になり、そのまま電源を切ってしまう)
+    if wait_ready "$timeout_min"; then
+        check_all "今の VM"
+    else
+        record ✗ "今の VM の構成の終わりと RDP の待ち受け"
+        summary || true
+        exit 1
+    fi
 elif wait_ready "$timeout_min"; then
     record ✓ "インストールから RDP の待ち受けまで(人手なし)"
     check_all "入れた直後"
@@ -322,6 +333,194 @@ if [ -n "$other_before" ] && [ "$(shell_pid "$u2")" = "$other_before" ]; then
     record ✓ "$u1 が落ちても、$u2 の gnome-shell は続いている(PID $other_before)"
 else
     record ✗ "$u1 が落ちたとき、$u2 の gnome-shell が変わった(${other_before:-なし} → $(shell_pid "$u2"))"
+fi
+
+step "5. 機能ごとの確認(ホームの隔離、Samba、パスワードの変更、just update のあと)"
+# 試験の env.yaml の値(利用者、RDP のユーザー名と仮のパスワード、samba)を、重ねた結果から読む
+copy_envs "${envs[@]}"
+mkdir -p "$RUN_DIR/render"
+env_get() { (
+    # shellcheck source=/dev/null
+    . "$RUN_DIR/render/env.sh"
+    # shellcheck source=/dev/null
+    [ -z "${2:-}" ] || . "$RUN_DIR/render/users/$2.env"
+    eval "printf '%s\n' \"\${$1:-}\""
+); }
+smb_port=$((445 + AGENT_HOST_RDP_PORT_OFFSET))
+
+# 手元から VM へつなぐ道具(FreeRDP と smbclient)は、イメージを 1 度作って使い回す(apt で入れるのに数分かかるため)
+client_image=agent-host-vm-test-client
+client_net=(--network host)
+client_host=127.0.0.1
+if [ "$(uname -s)" != Linux ]; then
+    client_net=()
+    client_host=host.docker.internal  # Docker Desktop の中から手元の 127.0.0.1 を見る(rdp-auth.sh と同じ)
+fi
+build_client() {
+    docker build -q -t "$client_image" - >/dev/null <<'DOCKERFILE'
+FROM ubuntu:26.04
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    freerdp3-x11 smbclient ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/*
+DOCKERFILE
+}
+# client <パスワード> <コマンド>...: パスワードは環境変数で渡す(smbclient は PASSWD を読む)
+client() {
+    local pw="$1"
+    shift
+    PASSWD="$pw" MSYS_NO_PATHCONV=1 docker run --rm -i "${client_net[@]}" -e PASSWD "$client_image" "$@"
+}
+# rdp_auth <RDP のユーザー> <ポート> <パスワード>: 認証が通れば ok、パスワードで断られれば ng、それ以外は err
+rdp_auth() {
+    local out
+    # shellcheck disable=SC2016  # コンテナの中で展開する
+    out="$(client "$3" bash -c 'xfreerdp3 "/v:$0:$1" "/u:$2" "/p:$PASSWD" /cert:ignore +auth-only /timeout:10000 2>&1' \
+        "$client_host" "$2" "$1" || true)"
+    if grep -q 'Authentication only, exit status 1' <<<"$out"; then
+        echo ok
+    elif grep -q ERRCONNECT_LOGON_FAILURE <<<"$out"; then
+        echo ng
+    else
+        echo err
+    fi
+}
+# smb <利用者> <パスワード> <共有> <smbclient の引数>...: smbclient の出力(と NT_STATUS)を返す
+smb() {
+    local user="$1" pw="$2" share="$3"
+    shift 3
+    client "$pw" smbclient "//$client_host/$share" -p "$smb_port" -U "$user" "$@" 2>&1 || true
+}
+smb_ok() { smb "$@" -c ls | grep -q 'blocks of size'; }
+expect() {  # expect <説明> <期待> <結果>
+    if [ "$3" = "$2" ]; then record ✓ "$1"; else record ✗ "$1(期待 $2、結果 $3)"; fi
+}
+# rdp_wait <RDP のユーザー> <ポート> <パスワード>: デーモンの再起動のあと、待ち受けが戻るまで(2 分)試す
+rdp_wait() {
+    local r=err
+    for _ in $(seq 1 12); do
+        r="$(rdp_auth "$@")"
+        [ "$r" = err ] || break
+        sleep 10
+    done
+    echo "$r"
+}
+# 準備(env.yaml の値と道具のイメージ)。失敗しても、ここまでの結果の一覧は出して終わる
+prep_stage5() {
+    scripts/local/in-ubuntu.sh python3-yaml python3 \
+        python3 scripts/render-autoinstall.py autoinstall/autoinstall.yaml "${ENV_FILES[@]}" "$RUN_DIR/render" >/dev/null || return 1
+    rdp_user1="$(env_get AH_RDP_USER "$u1")" && port1="$(env_get AH_USER_PORT "$u1")" &&
+        pw1="$(env_get AH_RDP_INITIAL_PASSWORD "$u1")" && pw2="$(env_get AH_RDP_INITIAL_PASSWORD "$u2")" &&
+        samba="$(env_get AH_SAMBA)" || return 1
+    [ -n "$rdp_user1" ] && [ -n "$port1" ] && [ -n "$pw1" ] && [ -n "$pw2" ] || return 1
+    port1=$((port1 + AGENT_HOST_RDP_PORT_OFFSET))
+    build_client
+}
+if ! prep_stage5; then
+    record ✗ "5 の準備(試験の env.yaml の値か、FreeRDP と smbclient のイメージの作成)に失敗した"
+    summary || true
+    exit 1
+fi
+
+# 5-1. ホームの隔離: 互いのホームを ls できない(verify は権限の値を見るだけなので、実際に読む)
+for pair in "$u1 $u2" "$u2 $u1"; do
+    read -r a b <<<"$pair"
+    # ssh や sudo の失敗と分けるため、断られた理由(Permission denied)を見る
+    out="$(vm_sudo "runuser -u $a -- ls \"\$(getent passwd $b | cut -d: -f6)\"" 2>&1 && echo "vm-test: 読めた")" || true
+    if grep -q 'Permission denied' <<<"$out"; then
+        record ✓ "5-1 $a は $b のホームを読めない"
+    elif grep -q 'vm-test: 読めた' <<<"$out"; then
+        record ✗ "5-1 $a が $b のホームを読めた"
+    else
+        record ✗ "5-1 $a が $b のホームを読めるかを確かめられなかった($(tail -1 <<<"$out"))"
+    fi
+done
+
+# 5-2. Samba(手元の Docker の smbclient から、転送の 445 + ずれ を通して)
+if [ "$samba" = 1 ]; then
+    # shellcheck disable=SC2016  # コンテナの中で展開する
+    out="$(client "$pw1" bash -c 'echo vm-test >/tmp/vmtest.txt &&
+        smbclient "//$0/$1" -p "$2" -U "$1" -m SMB3 -c "put /tmp/vmtest.txt vmtest-samba.txt; ls vmtest-samba.txt" 2>&1' \
+        "$client_host" "$u1" "$smb_port" || true)"
+    # shellcheck disable=SC2016  # VM の中で展開する
+    have="$(vm_sudo "stat -c '%U %a' \"\$(getent passwd $u1 | cut -d: -f6)/vmtest-samba.txt\"" 2>/dev/null || true)"
+    if grep -q vmtest-samba.txt <<<"$out" && [ "$have" = "$u1 644" ]; then
+        record ✓ "5-2 $u1 が Samba で自分のホームにファイルを置ける(持ち主が本人で 644)"
+    else
+        record ✗ "5-2 $u1 が Samba で自分のホームにファイルを置ける(${have:-置けなかった}。$(grep -o 'NT_STATUS_[A-Z_]*' <<<"$out" | head -1))"
+    fi
+    vm_sudo "rm -f \"\$(getent passwd $u1 | cut -d: -f6)/vmtest-samba.txt\"" >/dev/null 2>&1 || true
+    expect "5-2 $u1 は $u2 の共有に入れない" NT_STATUS_ACCESS_DENIED \
+        "$(smb "$u1" "$pw1" "$u2" -c ls | grep -o 'NT_STATUS_[A-Z_]*' | head -1)"
+    expect "5-2 名前なしで共有の一覧を取れない" NT_STATUS_ACCESS_DENIED \
+        "$(client "" smbclient -L "//$client_host" -p "$smb_port" -N 2>&1 | grep -o 'NT_STATUS_[A-Z_]*' | head -1)"
+    expect "5-2 SMB2 までの接続は断られる" NT_STATUS_NOT_SUPPORTED \
+        "$(smb "$u1" "$pw1" "$u1" -m SMB2 -c ls | grep -o 'NT_STATUS_[A-Z_]*' | head -1)"
+    # つないでいる間(30 秒)に、VM の smbstatus で SMB3 と暗号化を見る。コンテナの起動に数秒かかり、
+    # 接続が見えるのは 4〜8 秒あとだった(0.5.0 のリリースの VM)ので、見えるまで 2 秒ごとに見る
+    { sleep 1; echo ls; sleep 30; echo quit; } | client "$pw1" smbclient "//$client_host/$u1" -p "$smb_port" -U "$u1" >/dev/null 2>&1 &
+    st=""
+    for _ in $(seq 1 12); do
+        sleep 2
+        st="$(vm_sudo smbstatus -b 2>/dev/null | awk -v u="$u1" '$2 == u {print $(NF-2), $(NF-1)}' | head -1)" || true
+        [ -z "$st" ] || break
+    done
+    wait || true
+    case "$st" in
+    SMB3_*" AES-"*) record ✓ "5-2 Samba の接続は SMB3 で暗号化している($st)" ;;
+    *) record ✗ "5-2 Samba の接続は SMB3 で暗号化している(smbstatus: ${st:-接続が見えない})" ;;
+    esac
+    # 5 回間違えるとロックされる。確かめたら戻す(10 分は待たない。pdbedit -z は回数だけで、L の印は -c で消す)
+    for _ in 1 2 3 4 5; do smb "$u2" vm-test-wrong-password "$u2" -c ls >/dev/null; done
+    expect "5-2 5 回間違えると $u2 の Samba がロックされる" NT_STATUS_ACCOUNT_LOCKED_OUT \
+        "$(smb "$u2" "$pw2" "$u2" -c ls | grep -o 'NT_STATUS_[A-Z_]*' | head -1)"
+    vm_sudo "pdbedit -r -u $u2 -z -c '[]'" >/dev/null 2>&1 || true
+    if smb_ok "$u2" "$pw2" "$u2"; then record ✓ "5-2 ロックを戻すと $u2 が入れる"; else record ✗ "5-2 ロックを戻しても $u2 が入れない"; fi
+else
+    record - "5-2 Samba は飛ばした(試験の env.yaml の samba が false)"
+fi
+
+# 5-3. パスワードの変更: 1 人目が agent-host-passwd で変える(端末が要るので script で tty を付ける)
+new1="vm-test-$RANDOM-$RANDOM"
+# passwd_as <利用者> <今> <新しい>: その人の端末で agent-host-passwd を回す。Samba がない台では今のパスワードを聞かない
+passwd_as() {
+    local input uid
+    if [ "$samba" = 1 ]; then input="$(printf '%s\n%s\n%s\n' "$2" "$3" "$3")"; else input="$(printf '%s\n%s\n' "$3" "$3")"; fi
+    uid="$(vm_ssh "id -u $1")"
+    # 入力は base64 で渡す(sudo のパスワードと同じ標準入力に混ぜない)
+    vm_sudo "bash -c 'printf %s $(printf '%s\n' "$input" | base64 -w0) | base64 -d | { sleep 2; while IFS= read -r l; do printf \"%s\n\" \"\$l\"; sleep 1; done; sleep 5; } |
+        runuser -u $1 -- env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus \
+        script -qec agent-host-passwd /dev/null'" >/dev/null 2>&1
+}
+if passwd_as "$u1" "$pw1" "$new1"; then
+    record ✓ "5-3 $u1 が agent-host-passwd でパスワードを変えた"
+else
+    record ✗ "5-3 $u1 が agent-host-passwd でパスワードを変えた"
+fi
+# check_passwords <場面>: 新しいパスワードで RDP と Samba に入れ、古いパスワードでは入れない
+check_passwords() {
+    expect "$1: $u1 の新しいパスワードで RDP の認証が通る" ok "$(rdp_wait "$rdp_user1" "$port1" "$new1")"
+    expect "$1: $u1 の古いパスワードでは RDP の認証が通らない" ng "$(rdp_auth "$rdp_user1" "$port1" "$pw1")"
+    if [ "$samba" = 1 ]; then
+        if smb_ok "$u1" "$new1" "$u1"; then record ✓ "$1: $u1 の新しいパスワードで Samba に入れる"; else record ✗ "$1: $u1 の新しいパスワードで Samba に入れる"; fi
+        expect "$1: $u1 の古いパスワードでは Samba に入れない" NT_STATUS_LOGON_FAILURE \
+            "$(smb "$u1" "$pw1" "$u1" -c ls | grep -o 'NT_STATUS_[A-Z_]*' | head -1)"
+    fi
+}
+check_passwords "5-3 変えたあと"
+
+# 5-4. just update のあとも、変えたパスワードが仮の値に戻らない
+# ログは build/vm-test-update.log に残す(RUN_DIR は終わると消える)
+if scripts/local/host.sh update 127.0.0.1 "${envs[@]}" >build/vm-test-update.log 2>&1; then
+    record ✓ "5-4 just update が通った"
+    check_passwords "5-4 just update のあと"
+else
+    record ✗ "5-4 just update が通った(build/vm-test-update.log。$(tail -1 build/vm-test-update.log))"
+fi
+
+# 次に AGENT_HOST_VM_REUSE=1 で回したときも仮のパスワードで確かめられるよう、1 人目を仮のパスワードに戻す
+if passwd_as "$u1" "$new1" "$pw1" && [ "$(rdp_wait "$rdp_user1" "$port1" "$pw1")" = ok ]; then
+    record ✓ "5 $u1 のパスワードを仮の値に戻した"
+else
+    record ✗ "5 $u1 のパスワードを仮の値に戻せなかった(次の verify-rdp は未検証と出る)"
 fi
 
 summary

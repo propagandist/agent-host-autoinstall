@@ -136,15 +136,24 @@ systemctl try-restart systemd-journald.service
 
 # 10. zram(メモリの半分を圧縮したスワップにする。ファイルのスワップは優先度の低い予備として残す)
 apt-get install -y systemd-zram-generator
-cat >/etc/systemd/zram-generator.conf <<'EOF'
-# agent-host-autoinstall が置いた設定
+zram_conf='# agent-host-autoinstall が置いた設定
 [zram0]
 zram-size = ram / 2
 compression-algorithm = zstd
-swap-priority = 100
-EOF
+swap-priority = 100'
+# 使っている zram を作りなおすと、圧縮の方式を書けず(Device or resource busy)、次の起動まで zram のスワップが
+# 外れて unit も failed で残る(#73)。設定が同じで zram がスワップに入っていれば触らない。設定を変えたときも、
+# スワップに入っている間は次の起動で反映する(スワップから戻すとメモリが足りないことがあるので、ここでは外さない)
+zram_changed=yes
+[ "$(cat /etc/systemd/zram-generator.conf 2>/dev/null)" = "$zram_conf" ] && zram_changed=no
+printf '%s\n' "$zram_conf" >/etc/systemd/zram-generator.conf
 systemctl daemon-reload
-systemctl restart systemd-zram-setup@zram0.service || log "注意: zram を今は作れなかった(次の起動で作られる)"
+if swapon --show=NAME --noheadings | grep -qx /dev/zram0; then
+    [ "$zram_changed" = no ] || log "注意: zram の設定を変えた。使っている間は作りなおせないので、次の起動で反映される"
+elif ! { systemctl restart systemd-zram-setup@zram0.service && systemctl start dev-zram0.swap; }; then
+    systemctl reset-failed systemd-zram-setup@zram0.service dev-zram0.swap 2>/dev/null || true
+    log "注意: zram を今は作れなかった(次の起動で作られる)"
+fi
 # zram はディスクより速いので早めにスワップへ逃がし(swappiness は 0〜200、既定 60)、先読みは止める。
 # 値は Pop!_OS の zram の設定にならった。カーネルの文書は、zram では 100 を超える値も「考えられる」とするだけ(#18)
 cat >/etc/sysctl.d/60-agent-host-zram.conf <<'EOF'

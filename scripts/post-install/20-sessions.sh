@@ -52,6 +52,15 @@ MemoryMax=30%
 MemorySwapMax=512M
 EOF
 
+# --- RDP のデーモンの起動の順(0.5.0 の開発中に入れて外した) ---
+# デーモンを gnome-session-initialized.target の後ろに並べる drop-in を試したが、実機でデーモンを起動しなおしても
+# GPU で符号化しなかったので、起動の順は原因でないと見て外した(#53。docs/notes.md)。開発中の版を入れた台から消す
+if [ -e /etc/systemd/user/gnome-remote-desktop-headless.service.d/50-agent-host.conf ]; then
+    rm -f /etc/systemd/user/gnome-remote-desktop-headless.service.d/50-agent-host.conf
+    rmdir /etc/systemd/user/gnome-remote-desktop-headless.service.d 2>/dev/null || true
+    log "RDP のデーモンの起動の順の drop-in を外した(#53)"
+fi
+
 # --- 利用者ごとの RDP ---
 setup_rdp() {
     local uid cert_dir have

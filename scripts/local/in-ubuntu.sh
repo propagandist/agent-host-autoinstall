@@ -4,7 +4,8 @@
 #
 # 使い方: scripts/local/in-ubuntu.sh "<apt のパッケージ>" "<要るコマンド>" <コマンド> [引数...]
 #   例: scripts/local/in-ubuntu.sh "xorriso python3-yaml" "xorriso python3" bash scripts/build-usb.sh ...
-#   <要るコマンド> を - にすると、手元に道具があっても Linux(手元が Linux ならそのまま、ほかは Docker)で動かす
+#   <要るコマンド> を - にすると、手元に道具があっても Linux(手元が Linux ならそのまま、ほかは Docker)で動かす。
+#   ! にすると、手元が Linux でもいつも Docker の中で(root として)動かす(root が要る試験のため)
 set -euo pipefail
 
 [ $# -ge 3 ] || { echo "使い方: $0 \"<パッケージ>\" \"<要るコマンド>\" <コマンド> [引数...]" >&2; exit 2; }
@@ -13,7 +14,9 @@ need="$2"
 shift 2
 
 native=yes
-if [ "$need" = - ]; then
+if [ "$need" = ! ]; then
+    native=no
+elif [ "$need" = - ]; then
     [ "$(uname -s)" = Linux ] || native=no
 else
     for cmd in $need; do
@@ -24,7 +27,11 @@ if [ "$native" = yes ]; then
     exec "$@"
 fi
 
-command -v docker >/dev/null || { echo "$need がなく、Docker もない。どちらかを用意する" >&2; exit 1; }
+if [ "$need" = ! ]; then
+    command -v docker >/dev/null || { echo "Docker の中で動かすので、Docker を用意する" >&2; exit 1; }
+else
+    command -v docker >/dev/null || { echo "$need がなく、Docker もない。どちらかを用意する" >&2; exit 1; }
+fi
 root="$(pwd -W 2>/dev/null || pwd)"  # Git Bash では Windows の形のパスにする
 args="$(printf '%q ' "$@")"
 # 手元が Linux なら、コンテナから手元の 127.0.0.1(試験用の VM のポートの転送先)が見えるよう、手元のネットワークを使う。
