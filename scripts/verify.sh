@@ -160,6 +160,7 @@ check "snapd がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' snapd
 check "snapd を入れない設定" test -f /etc/apt/preferences.d/agent-host-no-snapd.pref
 check "スクリーンリーダー(orca)がない" test ! -e /usr/bin/orca
 check "wmctrl が入っている(Orca の窓を最大化する)" installed wmctrl
+check "x11-xkb-utils が入っている(Xwayland のキー配列を合わせる)" installed x11-xkb-utils
 check "kdump-tools がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' kdump-tools 2>/dev/null | grep -q '^ii'"
 check "crashkernel を予約しない(GRUB の設定)" bash -c "! grep -q crashkernel= /boot/grub/grub.cfg"
 check "起動画面(splash)を出さない(GRUB の設定)" bash -c "! grep -E '^[[:space:]]*linux[[:space:]]' /boot/grub/grub.cfg | grep -qw splash"
@@ -512,6 +513,23 @@ user_checks() {
     check "Orca を起動して最大化する(orca-start.sh)" grep -qx "Exec=$AH_ROOT/first-login/orca-start.sh" \
         "$AGENT_HOME/.config/autostart/orca.desktop"
     check "自動起動の Orca を X11 で起動する" grep -q -- '--ozone-platform=x11' "$AH_ROOT/first-login/orca-start.sh"
+    # Orca が使う Xwayland のキー配列がホストと同じ(us のまま立つと、jp の台で半角/全角が ` になる。orca-start.sh)
+    xw="$(pgrep -u "$AGENT_USER" -x Xwayland | head -1 || true)"
+    if [ -n "$xw" ]; then
+        # shellcheck source=/dev/null
+        host_layout="$(. /etc/default/keyboard 2>/dev/null && echo "${XKBLAYOUT%%,*}")"
+        xw_display="$(tr '\0' '\n' <"/proc/$xw/cmdline" | sed -n 2p)"
+        xw_auth="$(tr '\0' '\n' <"/proc/$xw/cmdline" | grep -A1 -x -- -auth | tail -1)"
+        xw_symbols="$(as_agent env DISPLAY="$xw_display" XAUTHORITY="$xw_auth" xkbcomp -xkb "$xw_display" - 2>/dev/null |
+            grep -m1 xkb_symbols || true)"
+        if [[ "$xw_symbols" =~ \"pc[+_]${host_layout}[+_\(\"] ]]; then
+            ok "Xwayland のキー配列がホストと同じ(${host_layout})"
+        else
+            ng "Xwayland のキー配列がホストと同じ(${host_layout})" "${xw_symbols:-読めなかった}"
+        fi
+    else
+        printf '  - Xwayland がまだ動いていないので、キー配列は確かめない\n'
+    fi
     check "Dock から起動した Orca も X11" grep -qx 'Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11 %U' \
         /usr/local/share/applications/orca-ide.desktop
     check "既定のブラウザが Chrome" grep -q 'x-scheme-handler/https=google-chrome.desktop' "$AGENT_HOME/.config/mimeapps.list"
