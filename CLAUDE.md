@@ -35,7 +35,7 @@ scripts/
   post-install/             # 初回起動時に root で実行するスクリプト(番号順)
     05-proxy-ca.sh          # HTTP プロキシと独自の CA 証明書
     10-users.sh
-    20-sessions.sh          # 利用者ごとのヘッドレスのセッションの drop-in と、headless の RDP(grdctl --headless。デーモンはセッションが立ってから起動する)
+    20-sessions.sh          # 利用者ごとのヘッドレスのセッションの drop-in と、headless の RDP(grdctl --headless)
     30-power.sh
     35-system.sh            # 時刻同期(chrony)、inotify の上限、apport の無効化
     36-minimize.sh          # 要らないサービスを止める、snap・kdump の削除、zram、電源、GRUB

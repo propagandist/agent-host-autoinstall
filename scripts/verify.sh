@@ -126,9 +126,6 @@ check "ヘッドレスのセッションは落ちても立ちなおす(Restart=a
 # 漏れて膨らんだ gnome-shell は応答しないまま続いた(docs/notes.md、#36)。上限で止めて立ちなおさせる
 shell_dropin=/etc/systemd/user/org.gnome.Shell@.service.d/50-agent-host.conf
 check "gnome-shell のメモリに上限がある(drop-in)" bash -c "grep -qx 'MemoryMax=30%' $shell_dropin && grep -qx 'MemorySwapMax=512M' $shell_dropin"
-# RDP のデーモンが Wayland より先に EGL を初期化すると、GPU で符号化しない(#53)
-check "RDP のデーモンはセッションが立ってから起動する(drop-in)" \
-    grep -qx 'After=gnome-session-initialized.target' /etc/systemd/user/gnome-remote-desktop-headless.service.d/50-agent-host.conf
 eq "スリープが mask されている" "$(systemctl is-enabled sleep.target suspend.target hibernate.target hybrid-sleep.target 2>/dev/null | sort -u | tr '\n' ' ')" "masked "
 
 section "SSH と ufw"
@@ -344,8 +341,8 @@ case "$gpu_vendor" in
         ng "GPU($gpu_vendor)で H.264 を符号化できる(vainfo)" "vainfo --display drm --device $render に VAEntrypointEncSlice がない"
     fi
     # RDP でつないだあとに、gnome-remote-desktop が VA-API を使い始めた記録が残る。H.264 に対応したクライアントが
-    # つないだ記録があるのに成功の記録がなければ、CPU で符号化している(デーモンが Wayland より先に EGL を初期化して
-    # 失敗すると、記録を残さずに GPU を使わない。#53)
+    # つないだ記録があるのに成功の記録がなければ、CPU で符号化している(GPU の経路に入れないとき、
+    # gnome-remote-desktop は記録を残さずに CPU で符号化する。実機の AMD で起きた。原因は調べている。#53)
     for u in $AH_USERS; do
         use_user "$u"
         # _COMM は 15 字で切れる
