@@ -12,6 +12,7 @@
 - v0.2.0 から、`just test`(Docker の中の試験)、`just verify`(ホストの項目。v0.3.0 で 190 項目あまり)、`just verify-rdp`、`just vm-test`(VM に入れなおしからの通し。VirtualBox か QEMU/KVM)で機械的に確かめている
 - v0.3.0 から、`just vm-test` は利用者 2 人の env で通す(1 人目のセッションを落とし、2 人目が続くことも確かめる)
 - 2026-10-28 から、エージェントのホスト(env.yaml の `vm`)の QEMU/KVM(qemu-system-x86 10.2.1、OVMF 2025.11、q35、virtio のディスク、CPU 2、メモリ 4GB)でも `just vm-test` を回す
+- v0.5.0 から、`just vm-test` の段 5 で、ホームの隔離・Samba・パスワードの変更・just update のあとも機械で確かめる(手元の Docker の FreeRDP と smbclient から)
 - 実機では、v0.3.2 の日本語入力と gnome-shell の修正と、エージェントのホストの `vm` で `just vm-test` を回せることを確かめた。そのほかの実機での確認は、下の「確認できていないこと」
 
 ## 設計で決めたこと
@@ -683,13 +684,13 @@ develop の f0007d9 を `just vm-test` で入れた QEMU/KVM の VM(CPU 2、メ�
   - 常駐の smbd(つないでいないとき)は RSS 約 28MB、smbd.service の MemoryCurrent は約 27MB
 - 未確認: Windows 11 のエクスプローラーからつなぐこと(資格情報の記憶、再起動のあと、数百 MB のファイル)、Windows の次の大きな版でネットワークの NTLM が既定で止まったとき(Microsoft の発表。ドメインのない Samba への Windows の認証は NTLMv2 なので、ポリシーで許さないとつなげなくなる見込み。Samba の側の対応は調べていない)、利用者が多く同時につないだときのメモリ
 
-### RDP が GPU で符号化しない: デーモンの起動の順(2026-11-29、実機の記録とソースで確認、#53)
+### RDP が GPU で符号化しない: デーモンの起動の順を疑った(2026-11-29〜12-02、実機の記録とソースで確認、#53)
 
 - 実機(AMD の GPU、gnome-remote-desktop 50.2)で、H.264 に対応したクライアント(`RDP.RDPGFX` の記録に `H264 (AVC420): true`)がつないでいるのに、`[HWAccel.VAAPI] Successfully initialized` も Vulkan の成功の記録もなく、デーモンは `/dev/dri` を開いていなかった。GPU そのものは `vainfo` で H.264 の符号化に対応している
-- 起動の順は、デーモンの起動が `wayland-0` の作成より 4〜9 秒早い(2 回の起動の記録。2026-11-27 は 12:11:43 と 12:11:52)。ソース(`grd-egl-thread.c`・`grd-context.c`・`grd_rdp_server_new`)では、EGL を Wayland で初期化し、だめならディスプレイなしの `EGL_PLATFORM_DEVICE_EXT` を試す(実機では `EGL_BAD_PARAMETER`)。失敗は `g_debug` にしか出ず、EGL のスレッドがなければ GPU の経路を使わない
-- 直し方: `/etc/systemd/user/gnome-remote-desktop-headless.service.d/50-agent-host.conf` に `After=gnome-session-initialized.target` を置く(20-sessions.sh)。デーモンは `WantedBy=gnome-session.target` で、同じ起動の流れに gnome-session-initialized.target(gnome-shell が立ったあと)があるので、順序が効く見込み
-- `just verify` は、Intel か AMD の GPU で、その起動のあいだに H.264 のクライアントがつないだ記録があるのに VA-API の成功の記録がなければ ✗ にする(利用者ごと。それまでは root の UID で記録を探していて、いつも「まだない」と出ていた)。GPU のない VM では対象外のまま
-- **未確認:** 順序が原因かどうか(実機でデーモンを再起動して成功の記録が出るかを見ていない。RDP が数秒切れる)、drop-in で再起動のあとに GPU で符号化するか、gnome-shell が立ちなおったあとのつなぎなおし、Polaris の H.264 の速さと文字の読みやすさ。実機に反映してから確かめ、効かなければ hotfix で直す
+- 起動の順は、デーモンの起動が `wayland-0` の作成より 4〜9 秒早い(2026-11-27 は 12:11:43 と 12:11:52)。ソース(`grd-egl-thread.c`・`grd-context.c`・`grd_rdp_server_new`)では、EGL を Wayland で初期化し、だめならディスプレイなしの `EGL_PLATFORM_DEVICE_EXT` を試す(実機では `EGL_BAD_PARAMETER`)。失敗は `g_debug` にしか出ず、EGL のスレッドがなければ GPU の経路を使わない。そこで、起動の順が原因と見た
+- 確かめ: 実機で、セッションが立ってから 2 日たったあとにデーモンを起動しなおし(`systemctl --user restart gnome-remote-desktop-headless.service`。2026-11-29 16:50)、16:59 に mstsc(H.264 あり)でつなぎなおした。それでも `HWAccel` の記録は出ず、デーモンは `/dev/dri` を開いていなかった(`libva` は読み込んでいた)。**起動の順は原因でない**と見て、試しに入れた drop-in(`After=gnome-session-initialized.target`)は 0.5.0 から外した(開発中の版を入れた台からは 20-sessions.sh が消す)
+- `just verify` は、Intel か AMD の GPU で、その起動のあいだに H.264 のクライアントがつないだ記録があるのに VA-API の成功の記録がなければ ✗ にする(利用者ごと。それまでは root の UID で記録を探していて、いつも「まだない」と出ていた)。GPU のない VM では対象外のまま。AMD の実機では ✗ になる
+- 未確認: 原因(デーモンの `G_MESSAGES_DEBUG` の記録で、EGL と Vulkan の初期化のどこで止まるかを見る)、Polaris の H.264 の速さと文字の読みやすさ
 
 ### just update での zram の作りなおし(2026-11-29、#73)
 
@@ -701,12 +702,21 @@ develop の f0007d9 を `just vm-test` で入れた QEMU/KVM の VM(CPU 2、メ�
 - Orca は最初の窓を、起動したときの画面の作業領域の大きさにする。セッションが立ったときは誰も RDP でつないでおらず、600×400(最小)で開き、つないで画面が大きくなっても広がらない
 - Orca の設定(最大化していたか)は、`~/.config/orca/profiles/<名前>/profile-state.db`(SQLite。版と内容のハッシュ付きの文書)を Orca のデーモンを通して書く(1.4.268 の app.asar)。外から書くのは版が変わると壊れやすいので、Issue の候補 1 は採らなかった
 - 自動起動を `/opt/agent-host/first-login/orca-start.sh` にし、Orca を起動したあと、窓が出たら `wmctrl` でウィンドウ マネージャーに最大化を頼む(v0.4.1 の VM で、外から `_NET_WM_STATE` の最大化を頼むと作業領域いっぱいになった)。Orca は最大化したことを覚え(`maximize` のときに `windowMaximized` を書く)、Dock から開きなおしても最大化で開く見込み
-- **未確認(リリースの VM で):** 最大化した窓が、RDP でつないで画面が広がるのに合わせて広がるか、gnome-shell が立ちなおったあとも同じか、Dock から開きなおしたとき
+- v0.5.0 のリリースの VM で、2 人とも最大化の状態(`_NET_WM_STATE_MAXIMIZED_HORZ`・`_VERT`)で開き、gnome-shell を落として起動しなおしたあとも同じだった。誰もつないでいない画面は 640×480(Xwayland の作業領域)で、窓は 600×400(Orca の最小)
+- v0.5.0 のリリースの VM で mstsc からつなぐと、窓はつないだ画面(1920×1080)の作業領域(1853×1048)いっぱいに広がった
+- **未確認:** Dock から開きなおしたとき
+
+### Orca の Xwayland のキー配列(2026-12-02、QEMU/KVM の VM で確認)
+
+- v0.5.0 のリリースの VM で、gnome-shell を落としてセッションが立ちなおった alice の Xwayland だけが us の配列(keycode 49 が `grave`)で立っていた。立ちなおっていない bob は jp(`Zenkaku_Hankaku`)。GNOME の入力ソースはどちらも `[('xkb', 'jp')]`。mstsc で Orca の入力欄に半角/全角を押すと `` ` `` が入り続けた(mstsc は半角/全角を離したことを送らない。#36)。Wayland で動く Xfce Terminal は正しく日本語になった。mutter は 2 日たっても合わせなおさなかった。なぜ us で立つかは調べていない
+- `setxkbmap -layout jp` を Xwayland に当てると直り、Orca で半角/全角で日本語になり、無変換で英字に戻った。orca-start.sh で、Orca の窓が出たら `/etc/default/keyboard` の配列と GNOME の `xkb-options` を当てる。`just verify` は `xkbcomp -xkb <DISPLAY> -` の `xkb_symbols` で見る(mutter が付けた名前は `pc_jp_us_2_…`、setxkbmap のものは `pc+jp+…`。`setxkbmap -query` は Xwayland では実際と違う値を出すので使わない)
+- 画面の撮り方: GNOME は外からの `org.gnome.Shell.Screenshot` を断り(`Screenshot is not allowed`)、Xwayland から撮ると X の窓のない黒い画面になる。利用者のバスで `org.gnome.Mutter.ScreenCast` の `RecordMonitor` を始め、PipeWire の node を `gst-launch-1.0 pipewiresrc ! pngenc` で 1 枚取ると、つないでいる RDP を切らずに撮れた。キーは Docker の FreeRDP(Xvfb、`setxkbmap -layout jp`、`/kbd:layout:0x411`)から xdotool で送ったが、`Zenkaku_Hankaku` と `Henkan_Mode` は効かなかった(Ctrl+Space と無変換は効いた)
+- 変換キーで変換されないことは #87
 
 ### vm-test の段 5(機能ごとの確認)(2026-11-29、Docker の Samba で確認、#84)
 
 - 0.4.0 で手で回した Samba とパスワードの確認(上の「Samba でのファイルのやり取り」)を、vm-test の段 5 にした。手元から VM へつなぐ FreeRDP と smbclient は、`agent-host-vm-test-client` のイメージを 1 度作って使い回す(apt で入れるのに数分かかる)。パスワードは環境変数で渡す(smbclient は `PASSWD` を読む)
-- Docker の ubuntu:26.04 の Samba 4.23.6(45-samba.sh と同じ smb.conf)で、段 5 の判定を確かめた: ほかの人の共有と名前なしの一覧は `NT_STATUS_ACCESS_DENIED`、`-m SMB2` は `NT_STATUS_NOT_SUPPORTED`、つないでいる間の `smbstatus -b` は `SMB3_11 AES-128-GCM`、5 回間違えると `NT_STATUS_ACCOUNT_LOCKED_OUT`、古いパスワードは `NT_STATUS_LOGON_FAILURE`
+- Docker の ubuntu:26.04 の Samba 4.23.6(45-samba.sh と同じ smb.conf)で、段 5 の判定を確かめた(v0.5.0 のリリースの VM でも同じ。つないでいる間の smbstatus は、コンテナの起動に数秒かかり、接続が見えるのは 4〜8 秒あとだったので、見えるまで見なおす): ほかの人の共有と名前なしの一覧は `NT_STATUS_ACCESS_DENIED`、`-m SMB2` は `NT_STATUS_NOT_SUPPORTED`、つないでいる間の `smbstatus -b` は `SMB3_11 AES-128-GCM`、5 回間違えると `NT_STATUS_ACCOUNT_LOCKED_OUT`、古いパスワードは `NT_STATUS_LOGON_FAILURE`
 - ロックは `pdbedit -z`(間違えた回数を 0 にする)だけでは外れず、Account Flags の `L` が残った。`pdbedit -r -u <名前> -z -c '[]'` で `L` が消えて入れた(`-c` は変えられる印を、渡した値に置き換える)
 - 1 人目のパスワードを `agent-host-passwd` で変え(`script` で tty を付け、入力は 1 行ずつ送る)、新しい値で RDP と Samba に入れ、古い値で入れないこと、そのあとの just update でも同じことを見る。終わったら仮の値に戻す(次に `AGENT_HOST_VM_REUSE=1` で回しても verify-rdp が仮の値で確かめられるように)。agent-host-passwd を段から回すことは、リリースの VM で確かめる
 - `AGENT_HOST_VM_REUSE=1` でも、構成の終わりと RDP の待ち受けを待ってから検査する(v0.4.1 で、待つ側だけが止まったあとに構成の途中の VM で流し、検査が大きく ✗ になった)
@@ -729,7 +739,7 @@ develop の f0007d9 を `just vm-test` で入れた QEMU/KVM の VM(CPU 2、メ�
 - RDP のクリップボードでのファイルのコピー、Zed での日本語入力
 - 実際の UPS での終了、出力の停止、復電での起動(VM では NUT の dummy-ups で、通知と終了と起動しなおしまで確かめた)
 - AMD の GPU: エージェントが出力を続けているときの電力と、短くクロックが上がる原因、`POWER_SAVING` の効果(#57)
-- 実機の GPU で RDP の画面を符号化すること(Intel の full 版の VA-API、AMD の Mesa、NVIDIA のドライバーと NVENC。Secure Boot のときの NVIDIA)。AMD の実機では、デーモンが Wayland より先に起動して CPU で符号化していた。起動の順を直す drop-in の効き目は未確認(上の「RDP が GPU で符号化しない」、#53)
+- 実機の GPU で RDP の画面を符号化すること(Intel の full 版の VA-API、AMD の Mesa、NVIDIA のドライバーと NVENC。Secure Boot のときの NVIDIA)。AMD の実機では CPU で符号化していた。デーモンの起動の順は原因でなかった(上の「RDP が GPU で符号化しない」、#53)
 - 利用者ごとのヘッドレスのセッションで: TPM のある機械で RDP の認証情報がどこに入るか(TPM に入るとホームの credentials.ini がなく、移行で移らない)、ヘッドレスでも GPU で符号化されるか、Clipboard Indicator が効くか(段 0 の 7)、2 人目以降の Orca Mobile のポート(段 0 の 9)、0.2 のホストから just update で上げたときの移り変わり(seat0 のセッションを終わらせてヘッドレスに移る)
 - 利用者 2 人の VM で、それぞれの rootless Docker のコンテナから外へ通信できること(`docker run --rm alpine:3 wget -qO- http://example.com`)と、env.yaml から外した利用者の Docker が止まること。hello-world と、#29 で足した verify の項目は `just vm-test` で通った(#29)
 - rootless Docker のコンテナの中でメモリが詰まったとき、systemd-oomd がほかのコンテナも一緒に止めるか(Orca の端末は 1 つずつ止まることを VM で確かめた)

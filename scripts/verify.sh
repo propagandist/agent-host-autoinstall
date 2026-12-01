@@ -126,9 +126,6 @@ check "ヘッドレスのセッションは落ちても立ちなおす(Restart=a
 # 漏れて膨らんだ gnome-shell は応答しないまま続いた(docs/notes.md、#36)。上限で止めて立ちなおさせる
 shell_dropin=/etc/systemd/user/org.gnome.Shell@.service.d/50-agent-host.conf
 check "gnome-shell のメモリに上限がある(drop-in)" bash -c "grep -qx 'MemoryMax=30%' $shell_dropin && grep -qx 'MemorySwapMax=512M' $shell_dropin"
-# RDP のデーモンが Wayland より先に EGL を初期化すると、GPU で符号化しない(#53)
-check "RDP のデーモンはセッションが立ってから起動する(drop-in)" \
-    grep -qx 'After=gnome-session-initialized.target' /etc/systemd/user/gnome-remote-desktop-headless.service.d/50-agent-host.conf
 eq "スリープが mask されている" "$(systemctl is-enabled sleep.target suspend.target hibernate.target hybrid-sleep.target 2>/dev/null | sort -u | tr '\n' ' ')" "masked "
 
 section "SSH と ufw"
@@ -160,6 +157,7 @@ check "snapd がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' snapd
 check "snapd を入れない設定" test -f /etc/apt/preferences.d/agent-host-no-snapd.pref
 check "スクリーンリーダー(orca)がない" test ! -e /usr/bin/orca
 check "wmctrl が入っている(Orca の窓を最大化する)" installed wmctrl
+check "x11-xkb-utils が入っている(Xwayland のキー配列を合わせる)" installed x11-xkb-utils
 check "kdump-tools がない" bash -c "! dpkg-query -W -f='\${db:Status-Abbrev}' kdump-tools 2>/dev/null | grep -q '^ii'"
 check "crashkernel を予約しない(GRUB の設定)" bash -c "! grep -q crashkernel= /boot/grub/grub.cfg"
 check "起動画面(splash)を出さない(GRUB の設定)" bash -c "! grep -E '^[[:space:]]*linux[[:space:]]' /boot/grub/grub.cfg | grep -qw splash"
@@ -343,8 +341,8 @@ case "$gpu_vendor" in
         ng "GPU($gpu_vendor)で H.264 を符号化できる(vainfo)" "vainfo --display drm --device $render に VAEntrypointEncSlice がない"
     fi
     # RDP でつないだあとに、gnome-remote-desktop が VA-API を使い始めた記録が残る。H.264 に対応したクライアントが
-    # つないだ記録があるのに成功の記録がなければ、CPU で符号化している(デーモンが Wayland より先に EGL を初期化して
-    # 失敗すると、記録を残さずに GPU を使わない。#53)
+    # つないだ記録があるのに成功の記録がなければ、CPU で符号化している(GPU の経路に入れないとき、
+    # gnome-remote-desktop は記録を残さずに CPU で符号化する。実機の AMD で起きた。原因は調べている。#53)
     for u in $AH_USERS; do
         use_user "$u"
         # _COMM は 15 字で切れる
@@ -512,6 +510,23 @@ user_checks() {
     check "Orca を起動して最大化する(orca-start.sh)" grep -qx "Exec=$AH_ROOT/first-login/orca-start.sh" \
         "$AGENT_HOME/.config/autostart/orca.desktop"
     check "自動起動の Orca を X11 で起動する" grep -q -- '--ozone-platform=x11' "$AH_ROOT/first-login/orca-start.sh"
+    # Orca が使う Xwayland のキー配列がホストと同じ(us のまま立つと、jp の台で半角/全角が ` になる。orca-start.sh)
+    xw="$(pgrep -u "$AGENT_USER" -x Xwayland | head -1 || true)"
+    if [ -n "$xw" ]; then
+        # shellcheck source=/dev/null
+        host_layout="$(. /etc/default/keyboard 2>/dev/null && echo "${XKBLAYOUT%%,*}")"
+        xw_display="$(tr '\0' '\n' <"/proc/$xw/cmdline" | sed -n 2p)"
+        xw_auth="$(tr '\0' '\n' <"/proc/$xw/cmdline" | grep -A1 -x -- -auth | tail -1)"
+        xw_symbols="$(as_agent env DISPLAY="$xw_display" XAUTHORITY="$xw_auth" xkbcomp -xkb "$xw_display" - 2>/dev/null |
+            grep -m1 xkb_symbols || true)"
+        if [[ "$xw_symbols" =~ \"pc[+_]${host_layout}[+_\(\"] ]]; then
+            ok "Xwayland のキー配列がホストと同じ(${host_layout})"
+        else
+            ng "Xwayland のキー配列がホストと同じ(${host_layout})" "${xw_symbols:-読めなかった}"
+        fi
+    else
+        printf '  - Xwayland がまだ動いていないので、キー配列は確かめない\n'
+    fi
     check "Dock から起動した Orca も X11" grep -qx 'Exec=env GTK_IM_MODULE=fcitx /opt/Orca/orca-ide --ozone-platform=x11 %U' \
         /usr/local/share/applications/orca-ide.desktop
     check "既定のブラウザが Chrome" grep -q 'x-scheme-handler/https=google-chrome.desktop' "$AGENT_HOME/.config/mimeapps.list"

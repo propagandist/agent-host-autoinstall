@@ -52,18 +52,14 @@ MemoryMax=30%
 MemorySwapMax=512M
 EOF
 
-# --- RDP のデーモンを、セッションが立ってから起動する ---
-# デーモンが gnome-shell の Wayland のソケットより先に起動すると、EGL を Wayland で初期化できず(ディスプレイなしの
-# EGL_PLATFORM_DEVICE_EXT も EGL_BAD_PARAMETER で失敗する)、GPU の経路を使わずに CPU で符号化する。失敗は g_debug
-# にしか出ない(gnome-remote-desktop 50.2 のソース。実機でデーモンの起動が wayland-0 の作成より 4〜9 秒早かった)。
-# デーモンは gnome-session.target から起動されるので、同じ流れの gnome-session-initialized.target(gnome-shell が
-# 立ったあと)の後ろに並べる。順序が原因かは、実機でデーモンを再起動して確かめていない(#53、docs/notes.md)
-install -d -m 755 /etc/systemd/user/gnome-remote-desktop-headless.service.d
-cat >/etc/systemd/user/gnome-remote-desktop-headless.service.d/50-agent-host.conf <<'EOF'
-# agent-host-autoinstall(20-sessions.sh)が置いた設定。Wayland が立ってから EGL を初期化し、GPU で符号化するように
-[Unit]
-After=gnome-session-initialized.target
-EOF
+# --- RDP のデーモンの起動の順(0.5.0 の開発中に入れて外した) ---
+# デーモンを gnome-session-initialized.target の後ろに並べる drop-in を試したが、実機でデーモンを起動しなおしても
+# GPU で符号化しなかったので、起動の順は原因でないと見て外した(#53。docs/notes.md)。開発中の版を入れた台から消す
+if [ -e /etc/systemd/user/gnome-remote-desktop-headless.service.d/50-agent-host.conf ]; then
+    rm -f /etc/systemd/user/gnome-remote-desktop-headless.service.d/50-agent-host.conf
+    rmdir /etc/systemd/user/gnome-remote-desktop-headless.service.d 2>/dev/null || true
+    log "RDP のデーモンの起動の順の drop-in を外した(#53)"
+fi
 
 # --- 利用者ごとの RDP ---
 setup_rdp() {

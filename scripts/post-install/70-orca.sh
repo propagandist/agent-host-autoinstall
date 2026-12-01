@@ -41,8 +41,8 @@ rm -f "$desktop_new"
 # X11 の Chromium は GTK の入力モジュールで日本語を受ける。既定では im-ibus(fcitx5 の IBus の口)を選び、
 # 変換は効くが未確定の文字が欄に出なかったので、fcitx5 のモジュールを指定する(どちらも VirtualBox で確認)。
 # 起動は first-login/orca-start.sh に任せ、最初の窓を最大化する(つなぐ前の小さな画面で 600×400 で開くため。#83)。
-# 最大化は wmctrl でウィンドウ マネージャーに頼む
-apt-get install -y wmctrl
+# 最大化は wmctrl でウィンドウ マネージャーに頼む。Xwayland のキー配列は setxkbmap(x11-xkb-utils)で合わせる
+apt-get install -y wmctrl x11-xkb-utils
 setup_orca() {
     write_agent_file 644 "$AGENT_HOME/.config/autostart/orca.desktop" <<EOF
 [Desktop Entry]
