@@ -19,6 +19,9 @@ jobs:
           fetch-depth: 0 # git describe でタグを版にするため
 
       - name: 手順書の PDF を作る
+        # 表紙の日付は date で決まる。runner は UTC なので、日本時間の朝 9 時より前にタグを打つと前の日になった(v0.5.0)
+        env:
+          TZ: Asia/Tokyo
         run: |
           scripts/local/build-guide.sh
           cp build/setup-guide/setup-guide.pdf "agent-host-setup-guide-${GITHUB_REF_NAME}.pdf"
